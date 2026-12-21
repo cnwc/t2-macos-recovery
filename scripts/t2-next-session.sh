@@ -9,13 +9,18 @@
 # (alpine) when prompted. Nothing is rebooted automatically.
 #
 # Usage:
-#   PALERA1N=/path/to/palera1n ./scripts/t2-next-session.sh [probe|apply|regen]
+#   PALERA1N=/path/to/palera1n ./scripts/t2-next-session.sh [probe|apply]
 #
 # Env: PALERA1N, T2_SSH_SOCK, T2_SNAPSHOT_DIR, T2_ADDR (override link-local)
+# Modes: probe (inspect MacEFIUtil/USB/policy), apply (write documented pair).
 set -euo pipefail
 
 MODE="${1:-probe}"
-case "$MODE" in probe|apply|regen) ;; *) echo "usage: $0 [probe|apply|regen]" >&2; exit 2 ;; esac
+case "$MODE" in
+  probe|apply) ;;
+  regen) echo "regen disabled: MacEFIUtil -r restores an NVRAM file, not regeneration; see docs/07-macefiutil.md" >&2; exit 2 ;;
+  *) echo "usage: $0 [probe|apply]" >&2; exit 2 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PALERA1N="${PALERA1N:-palera1n}"
@@ -122,7 +127,7 @@ if [ -s "$OUT" ]; then
     python3 "$HERE/parse-t2-nvram-snapshot.py" "$OUT" || true
   fi
 else
-  echo "Snapshot pull failed or empty (file may be missing while regenerating)."
+  echo "Snapshot pull failed or empty (file may be missing)."
   rm -f "$OUT"
 fi
 

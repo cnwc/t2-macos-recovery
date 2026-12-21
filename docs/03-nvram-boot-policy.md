@@ -63,7 +63,7 @@ The file `/private/var/db/NVRAM_NEW.snapshot` was downloaded from the T2 after t
 5EEB160F-45FB-4CE9-B4E3-610359ABF6F8:StartupManagerPolicy = %03
 ```
 
-So `nvram -m -s` did persist the values into `NVRAM_NEW.snapshot`; a stale/not-written snapshot is ruled out. No `efi-boot-device`, `efi-boot-device-data` or `recovery-boot-mode` variables are present. The next unknowns are whether `AppleSecureBootUefiPolicy=%00` is an invalid/extra deviation (reset to `%02` in `apply`) and whether Intel needs an NVRAM regeneration via `MacEFIUtil -r`.
+So `nvram -m -s` did persist the values into `NVRAM_NEW.snapshot`; a stale/not-written snapshot is ruled out. No `efi-boot-device`, `efi-boot-device-data` or `recovery-boot-mode` variables are present. The next unknowns are whether `AppleSecureBootUefiPolicy=%00` is an invalid/extra deviation (reset to `%02` in `apply`) and whether the Intel boot path needs another NVRAM regeneration/commit mechanism. Firmware extraction shows `MacEFIUtil` v0.2.9 `-r` is **restore NVRAM file**, not regeneration; see [07-macefiutil.md](07-macefiutil.md).
 
 ## Backup and restore
 
@@ -85,13 +85,13 @@ Check the original values on your own machine before restoring; do not blindly t
 
 - **T2 chip secure boot remains enabled.** Apple's documentation says the Startup Security Utility policy applies to the Intel processor's chain of trust; the T2's own secure boot is always in effect.
 - **Lower security:** No Security + external boot is a deliberate downgrade for recovery. Restore Full Security/Medium Security after installing macOS if desired, via Startup Security Utility in Recovery or these variables.
-- **Not yet proven to affect the Intel startup manager on this Mac:** after applying these values, holding Option still produced no picker and went to Internet Recovery. The next investigation is whether the NVRAM snapshot used at Intel boot needs regeneration.
-- **NVRAM snapshot / `MacEFIUtil -r`:** the `t2_efi_unlock` write-up describes deleting `/var/db/NVRAM_NEW.snapshot` and running `MacEFIUtil -r` in a T2 ramdisk to force NVRAM regeneration. `NVRAM_NEW.snapshot` and `MacEFI.hash` exist on this machine at `/private/var/db/`. `MacEFIUtil` is a T2/bridgeOS utility (listed in `hack-different/apple-knowledge` “Fun Utilities and Locations on the T2”; it is not in the macOS 12 BaseSystem). We have not yet tested regeneration on this machine; a next-session test is: confirm `/usr/bin/MacEFIUtil`, back up the snapshot, remove `/private/var/db/NVRAM_NEW.snapshot`, run `MacEFIUtil -r`, reapply `apply`, reboot, and test Option. Deleting the snapshot resets NVRAM; copy the backup back if needed.
+- **Not yet proven to affect the Intel startup manager on this Mac:** after applying these values, holding Option still produced no picker and went to Internet Recovery. The next investigation is whether the NVRAM snapshot used at Intel boot needs another commit/regeneration mechanism.
+- **NVRAM snapshot / `MacEFIUtil -r` corrected:** the `t2_efi_unlock` write-up describes deleting `/var/db/NVRAM_NEW.snapshot` and running `MacEFIUtil -r` in a T2 ramdisk to force NVRAM regeneration. The exact 11.0 firmware's `/usr/bin/MacEFIUtil` v0.2.9 disproves that reading of `-r`: disassembly maps `-r` to `NvramHostInterface::restoreNVRAMFromFile()` (“Restoring NVRAM file”), not regeneration. `-n` is save NVRAM file; `-a` save eSPI snapshot; `-c` clears the whole NVRAM dictionary; `-d` deletes one variable; `-w`/`-v` write/read variable. **Do not** delete the snapshot and run `-r` blindly. The next safe experiment is the probe in `docs/06`/`docs/07`; the full option map is in [07-macefiutil.md](07-macefiutil.md).
 - **Writing while patched:** the writes were done in a palera1n-booted T2 kernel; `-s` synced and values were persisted. That is good, but does not by itself prove Intel UEFI consumed them.
 
 ## References
 
-- hanakim3945, “Remove EFI lock of T2 Macs”, `t2_efi_unlock.md`: the two `nvram -m` commands and the NVRAM snapshot regeneration notes.
+- hanakim3945, “Remove EFI lock of T2 Macs”, `t2_efi_unlock.md`: the two `nvram -m` commands and the NVRAM snapshot notes (the `MacEFIUtil -r` interpretation needs correction; see docs/07).
 - munkireport/security `scripts/security.py`: `%03` = `EXTERNALBOOT_ON`, `%00` = `EXTERNALBOOT_OFF`.
 - OpenCore Legacy Patcher `utilities.py`: `AppleImg4SbModeDisabled=0`, `Medium=1`, `Full=2`.
 - Apple Platform Security: “Startup Security Utility on a Mac with an Apple T2 Security Chip”.

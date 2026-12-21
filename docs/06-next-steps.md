@@ -13,8 +13,8 @@ End of the 2026-12-20/21 session. The machine is still not booting macOS, but th
 
 ## Not yet established / leading hypotheses
 
-1. **NVRAM regeneration / extra policy deviation.**
-   `NVRAM_NEW.snapshot` already contains `AppleSecureBootPolicy=00`, `AppleSecureBootUefiPolicy=00`, `StartupManagerPolicy=03`, so a missing write is not the issue. The first thing to test is resetting our inferred `AppleSecureBootUefiPolicy` back to its original `%02` (done automatically by `scripts/t2-set-boot-policy.sh apply`). If Option still skips the picker, test the `t2_efi_unlock` regeneration path: `MacEFIUtil` is a T2 utility (not in macOS BaseSystem), so on T2 root check `/usr/bin/MacEFIUtil`, back up the snapshot, `rm /private/var/db/NVRAM_NEW.snapshot`, run `MacEFIUtil -r`, reapply the two documented variables, reboot, and test Option again. Also test `MacEFIUtil -h`/strings for flags before deleting anything.
+1. **Extra policy deviation / MacEFIUtil host interface.**
+   `NVRAM_NEW.snapshot` already contains `AppleSecureBootPolicy=00`, `AppleSecureBootUefiPolicy=00`, `StartupManagerPolicy=03`, so a missing write is not the issue. The first thing to test is resetting our inferred `AppleSecureBootUefiPolicy` back to its original `%02` (done automatically by `scripts/t2-set-boot-policy.sh apply`). Firmware extraction of bridgeOS 11.0 `/usr/bin/MacEFIUtil` v0.2.9 shows `-r` is **restore NVRAM file** (`restoreNVRAMFromFile`), not regeneration; do not delete the snapshot or run `-r`/`-c` blindly. The next safe step is the probe's `MacEFIUtil -h` and read-only `-v` results; later consider controlled `-w`/`-v` host-interface experiments using the actual NVRAM variable names. Full map: `docs/07-macefiutil.md`.
 2. **USB stick/adapter not visible to the Mac.** If no bootable volume is found, the startup manager may skip the picker and take the default Internet Recovery path. Verify the adapter on another host (USB-C port), try a direct USB-C flash drive/hub, check whether the stick LED/activity appears, and inspect the stick on a Linux host (`lsblk`, mount read-only, `slickstick.py verify`).
 3. **Option-key delivery/timing.** Try holding left Option before pressing power and keep holding ~20 s; try the other USB-C port; test an external USB keyboard if available. The same keyboard already works for DFU key combos (Right Shift + Left Option + Left Control).
 4. **Alternative boot path.** If startup manager remains inaccessible, explore the T2/Intel NVRAM boot-device path (`efi-boot-device` / `efi-boot-device-data`) or improve the local recovery download path. The local recovery server works; the bottleneck is the Mac's recoveryOS Wi-Fi downloader.
@@ -35,13 +35,13 @@ sudo true   # enter your sudo password once before running
 PALERA1N=/path/to/palera1n ./scripts/t2-next-session.sh probe
 ```
 
-Then, once satisfied with `probe`, run `./scripts/t2-next-session.sh apply`, reboot/power-cycle, and test Option. If the picker still does not appear, run `./scripts/t2-next-session.sh regen` (experimental snapshot regeneration), reboot, test Option again. Each run pulls the latest snapshot into `./t2-snapshots/` and parses it.
+Then, once satisfied with `probe`, run `./scripts/t2-next-session.sh apply`, reboot/power-cycle, and test Option. If the picker still does not appear, inspect the probe's `MacEFIUtil -h`/`-v` and USB results before any further NVRAM change. Each run pulls the latest snapshot into `./t2-snapshots/` and parses it.
 
 The remote script modes are:
 
 - `probe`: backs up `NVRAM_NEW.snapshot`, locates `MacEFIUtil` and prints its help/strings, lists the T2's view of disks/USB storage, shows `efi-boot-device*` variables, and shows policy values.
 - `apply`: sets the documented pair (`AppleSecureBootPolicy=%00`, `StartupManagerPolicy=%03`) and resets the inferred `AppleSecureBootUefiPolicy` to `%02`.
-- `regen`: backs up the snapshot, deletes it, runs `MacEFIUtil -r`, reapplies the pair, saves the post-regen snapshot, and restores the backup if the tool fails.
+- `regen`: disabled. The firmware's `MacEFIUtil -r` is restore NVRAM file, not regeneration; the scripts refuse this mode.
 
 If `probe` shows no USB mass-storage device at all from the T2 side, treat it as an adapter/stick visibility problem before changing NVRAM further.
 
@@ -55,7 +55,8 @@ ssh -6 -p 44 root@<t2-link-local> 'sh /private/var/root/t2-root-probe.sh apply'
 
 ## Exploit research pointers (not yet done)
 
-- `MacEFIUtil -r` / NVRAM regeneration; `MacEFIManager` IOKit service and `MacEFINvramManager` class; T2 user clients (`MacEFIManagerUserClient`, `AppleFirmwareUpdateUserClient`) and their methods/entitlements.
+- Actual `MacEFIUtil` option behavior (`-v`/`-w` host variables, `-n` save NVRAM file, `-r` restore NVRAM file) — see `docs/07-macefiutil.md`.
+- `MacEFIManager` IOKit service and `MacEFINvramManager` class; T2 user clients (`MacEFIManagerUserClient`, `AppleFirmwareUpdateUserClient`) and their methods/entitlements.
 - `setNVRAMVariable` symbol candidate noted in Burning-iBridge's research but not validated as callable/authorized.
 - Setting `efi-boot-device`/`efi-boot-device-data` directly from T2 root to skip the startup manager; requires knowing the USB EFI device path and partition UUID.
 - NVRAM snapshot (`/private/var/db/NVRAM_NEW.snapshot`) format and whether it can be rewritten on T2 root; `MacEFI.hash` is a 32-byte hash likely tied to `/private/preboot/.../MacEFI.img4`.

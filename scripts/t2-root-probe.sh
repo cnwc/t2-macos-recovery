@@ -1,14 +1,13 @@
 #!/bin/sh
-# Run ON THE T2 over palera1n root SSH (port 44) to probe MacEFIUtil and test
-# NVRAM policy / snapshot regeneration on the next session.
+# Run ON THE T2 over palera1n root SSH (port 44) to probe MacEFIUtil / USB /
+# NVRAM policy on the next session.
 #
 # Usage:
-#   sh t2-root-probe.sh probe    # backup NVRAM, locate MacEFIUtil, show policy
+#   sh t2-root-probe.sh probe    # backup NVRAM, MacEFIUtil help/-v, USB, policy
 #   sh t2-root-probe.sh apply    # restore documented known-good policy pair
-#   sh t2-root-probe.sh regen    # backup, rm NVRAM_NEW.snapshot, MacEFIUtil -r, apply
 #
-# The regen mode is experimental: it deletes the NVRAM snapshot (resets NVRAM)
-# and restores the backup if MacEFIUtil fails. Save a copy first.
+# regen is intentionally refused: MacEFIUtil v0.2.9 -r is 'Restoring NVRAM
+# file' (restoreNVRAMFromFile), not regeneration. See docs/07-macefiutil.md.
 set -u
 
 MODE="${1:-probe}"
@@ -97,6 +96,13 @@ probe_mace() {
   "$MACE" -h 2>&1 | head -40 || true
   echo "--- MacEFIUtil -V/--help ---"
   "$MACE" --help 2>&1 | head -40 || true
+  echo "--- MacEFIUtil -v read-only probes ---"
+  for n in AppleSecureBootPolicy AppleSecureBootUefiPolicy StartupManagerPolicy; do
+    echo "--- $n"
+    "$MACE" -v "$n" 2>&1 || true
+  done
+  echo "--- related NVRAM runtime files ---"
+  ls -l /var/db/NVRAM_SETTINGS.plist /var/MobileSoftwareUpdate/x86nvram.plist 2>&1 || true
 }
 
 case "$MODE" in
@@ -114,30 +120,14 @@ case "$MODE" in
     show_policy
     ;;
   regen)
-    backup_snapshot
-    find_mace
-    if [ -z "$MACE" ]; then
-      echo "MacEFIUtil not found; aborting regen (snapshot untouched)." >&2
-      exit 1
-    fi
-    echo "=== Removing $SNAP and running $MACE -r ==="
-    rm -f "$SNAP"
-    if ! "$MACE" -r; then
-      echo "MacEFIUtil -r failed; restoring snapshot backup" >&2
-      cp -p "$BACKUP" "$SNAP"
-      exit 1
-    fi
-    set_policy
-    show_policy
-    if [ -f "$SNAP" ]; then
-      cp -p "$SNAP" /private/var/root/NVRAM_NEW.snapshot.after-regen
-      ls -l "$SNAP" /private/var/root/NVRAM_NEW.snapshot.after-regen
-    else
-      echo "WARNING: $SNAP not recreated after MacEFIUtil -r"
-    fi
+    echo "REFUSING regen: MacEFIUtil v0.2.9 -r is 'Restoring NVRAM file'" >&2
+    echo "(restoreNVRAMFromFile), not snapshot regeneration. Do not delete" >&2
+    echo "NVRAM_NEW.snapshot or run -r/-c blindly; inspect MacEFIUtil -h/-v first." >&2
+    echo "See docs/07-macefiutil.md." >&2
+    exit 2
     ;;
   *)
-    echo "usage: $0 [probe|apply|regen]" >&2
+    echo "usage: $0 [probe|apply]" >&2
     exit 2
     ;;
 esac

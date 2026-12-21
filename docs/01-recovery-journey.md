@@ -104,6 +104,6 @@ After the NVRAM changes, the Mac still did not show the Option startup manager; 
 
 Open questions recorded in [06-next-steps.md](06-next-steps.md). The leading suspects are:
 
-1. The NVRAM policy not being propagated to the Intel/UEFI boot path until the NVRAM snapshot is regenerated (`/var/db/NVRAM_NEW.snapshot`, `MacEFIUtil -r` — see the hanakim write-up).
+1. The NVRAM policy not being propagated to the Intel/UEFI boot path. The `t2_efi_unlock` write-up suggests `/var/db/NVRAM_NEW.snapshot` plus `MacEFIUtil -r`, but the exact 11.0 firmware's `MacEFIUtil` v0.2.9 shows `-r` is **restore NVRAM file**, not regeneration (see docs/07); the reset/regeneration mechanism is still unresolved.
 2. The Mac not seeing the USB stick/adapter at all; without a bootable volume the startup manager may skip straight to the default Internet Recovery path.
 3. Option key timing/state (though the same keyboard is used to enter DFU).
