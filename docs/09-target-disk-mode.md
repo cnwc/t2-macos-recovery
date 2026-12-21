@@ -217,3 +217,20 @@ is currently `true` in the T2-own store, synced, with no reboot attempted in
 this session. Next: a normal power-on should be checked on the PC for
 `05ac:1800` UTDM; if it still does not appear, inspect `02:enter-tdm-mode`
 stats after that boot to see whether T2 read it as present.
+
+### Live ioreg stats confirmation (2026-12-21 late, no reboot)
+
+After setting the T2-own `enter-tdm-mode=true`, the live `ioreg` NVRAM
+statistics changed without a reboot:
+
+```
+"02:enter-tdm-mode"={"Read"=16,"Write"=2,"Present"=Yes,"Size"=4}
+```
+
+Compare the earlier boot-time snapshot `{"Present"=No,"Read"=1}` (and the
+Mac-store `%01` / `MacEFIManager Data=<01>`, which left the T2-own stat at
+`Present=No`). So the T2 NVRAM namespace now has the 4-byte `true` value and
+the firmware has read and written it. `02:target-uuid` remains absent
+(`Present=No`); no other TDM-related T2 variable is required based on this
+snapshot. No reboot has been done; the next normal boot is the test for
+`05ac:1800` UTDM. `t2-tdm-trigger.sh read` now prints this live stat too.

@@ -26,6 +26,8 @@ read_val() {
   "$NVRAM" -x enter-tdm-mode 2>&1 || true
   echo "--- Mac store nvram -m -x $MSTORE_VAR"
   "$NVRAM" -m -x "$MSTORE_VAR" 2>&1 || true
+  echo "--- ioreg NVRAM stats 02:enter-tdm-mode"
+  ioreg -l -w0 2>/dev/null | grep -oE '"02:enter-tdm-mode"=\{[^}]*\}' || true
   if [ -x "$MACE" ]; then
     echo "--- MacEFIUtil -v $MSTORE_VAR"
     "$MACE" -v "$MSTORE_VAR" 2>&1 || true
