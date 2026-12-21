@@ -11,7 +11,9 @@
 # Usage:
 #   PALERA1N=/path/to/palera1n ./scripts/t2-next-session.sh [probe|apply]
 #
-# Env: PALERA1N, T2_SSH_SOCK, T2_SNAPSHOT_DIR, T2_ADDR (override link-local)
+# Env: PALERA1N, PALERA1N_TIMEOUT (default 120s), T2_SSH_SOCK,
+#      T2_SNAPSHOT_DIR, T2_ADDR (override link-local), T2_LOG
+#      (default /tmp/t2-next-session.log)
 # Modes: probe (inspect MacEFIUtil/USB/policy), apply (write documented pair).
 set -euo pipefail
 
@@ -24,8 +26,12 @@ esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PALERA1N="${PALERA1N:-palera1n}"
+PALERA1N_TIMEOUT="${PALERA1N_TIMEOUT:-120}"
 SOCK="${T2_SSH_SOCK:-/tmp/t2-root-ssh.sock}"
 SNAP_DIR="${T2_SNAPSHOT_DIR:-$PWD/t2-snapshots}"
+LOG="${T2_LOG:-/tmp/t2-next-session.log}"
+exec > >(tee -a "$LOG") 2>&1
+echo "===== $(date -Is) t2-next-session $MODE (log: $LOG) ====="
 
 if [ "$(id -u)" -eq 0 ]; then
   echo "Run this as your regular user; it calls sudo only for palera1n/modules." >&2
@@ -69,8 +75,19 @@ if ! has_apple_pid 1227; then
   echo "Timed out waiting for DFU." >&2
   exit 2
 fi
-echo "DFU detected; running palera1n..."
-sudo "$PALERA1N" -f -v
+echo "DFU detected; running palera1n (timeout ${PALERA1N_TIMEOUT}s)..."
+set +e
+timeout --kill-after=5s "${PALERA1N_TIMEOUT}s" sudo "$PALERA1N" -f -v
+PALERA1N_RC=$?
+set -e
+if [ "$PALERA1N_RC" -ne 0 ]; then
+  echo
+  echo "palera1n failed or timed out (exit $PALERA1N_RC)."
+  echo "The Mac most likely dropped off USB before reconnecting (check its screen;"
+  echo "keep the charger attached, force off, and re-enter DFU). Nothing was changed"
+  echo "on the T2 NVRAM by this attempt. Re-run this launcher after DFU returns."
+  exit "$PALERA1N_RC"
+fi
 
 echo "Waiting for T2 NCM interface (05ac:8600)..."
 IFACE=""
@@ -79,7 +96,11 @@ for _ in $(seq 1 90); do
   [ -n "$IFACE" ] && break
   sleep 1
 done
-[ -n "$IFACE" ] || { echo "T2 NCM interface did not appear; check dmesg." >&2; exit 1; }
+[ -n "$IFACE" ] || {
+  echo "T2 NCM interface (05ac:8600) did not appear. Check dmesg and the USB state;"
+  echo "the T2 may need another palera1n run from DFU." >&2
+  exit 1
+}
 echo "Interface: $IFACE"
 
 MODPATH="$(modinfo -n cdc_ncm 2>/dev/null || true)"

@@ -35,6 +35,8 @@ sudo true   # enter your sudo password once before running
 PALERA1N=/path/to/palera1n ./scripts/t2-next-session.sh probe
 ```
 
+The launcher logs to `/tmp/t2-next-session.log` (override with `T2_LOG`) and gives palera1n a 120 s timeout (`PALERA1N_TIMEOUT`). If palera1n reports `Checkmate!` but the T2 drops off USB before reconnecting (a timeout waiting for download mode), it exits immediately with a message; keep the charger attached, force off, re-enter DFU, and rerun. That first attempt does not change NVRAM.
+
 Then, once satisfied with `probe`, run `./scripts/t2-next-session.sh apply`, reboot/power-cycle, and test Option. If the picker still does not appear, inspect the probe's `MacEFIUtil -h`/`-v` and USB results before any further NVRAM change. Each run pulls the latest snapshot into `./t2-snapshots/` and parses it.
 
 The remote script modes are:
