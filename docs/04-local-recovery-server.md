@@ -44,3 +44,22 @@ Changes tried while debugging:
 - Temporarily disabled router download SQM during large downloads (restored afterward).
 
 The server's log records client ranges and disconnects; useful to distinguish a network stall from a Mac-side timeout. For the actual recovery run, a wired or faster/more stable connection is likely required.
+
+## 2026-12-21 direct-cache revival (USB stick path abandoned)
+
+Decision: stop trying to boot the offline USB stick; use genuine Internet Recovery with the local `oscdn` cache.
+
+### Why the earlier local run was wrong
+
+- `/home/cnw/g6/recovery-local/BaseSystem.dmg` symlink pointed at the 653,691,436-byte (macOS 12) pair while the Mac's Internet Recovery requested the 888,615,275-byte `093-10615` image. `server4.log` shows the server started with `dmg=653691436`, so it served a mismatched total size under the Mac's ranges.
+- Both local pairs are valid Apple-signed chunklist/image pairs. A fresh Apple metadata request (macrecovery, product `093-10615`) returned a chunklist identical to `BaseSystem.848.chunklist` (3352 bytes, md5 `52d2cbfa85c7d437d2ad2cea2816e639`).
+- Fixed symlinks: `BaseSystem.dmg -> BaseSystem.848.dmg`, `BaseSystem.chunklist -> BaseSystem.848.chunklist`.
+
+### Current direct-cache setup
+
+- PC HTTP server: `RECOVERY_DIR=/home/cnw/g6/recovery-local <python3> scripts/local-recovery-server.py 8080`; PID in `/home/cnw/g6/recovery-local/server.pid`, output in `server-stdout.log`. It serves the verified 888,615,275-byte pair. Tested locally: chunklist md5 matches `BaseSystem.848.chunklist`; dmg range returns 206.
+- Router DNS: backup of previous UCI config at `/home/cnw/g6/router/dhcp.uci.before-recovery-cache`. Only `oscdn.apple.com -> 192.168.10.1` is overridden (`dhcp.@dnsmasq[0].address`); `osrecovery.apple.com` is left real Apple (verified resolves to `17.156.129.133`). dnsmasq reloaded. Stale old tcpdump killed.
+- Port 80 path: PC holds an SSH remote forward `ssh -N -R 192.168.10.1:80:127.0.0.1:8080 ... root@192.168.10.1` (PID in `tunnel.pid`, log `tunnel.log`). Router shows `192.168.10.1:80` listening via dropbear; tested HTTP through router: chunklist md5 and dmg 206 range both match local server.
+- Mac flow: boot normally or hold Option+Command+R to reach the globe; connect to `timonpro` Wi-Fi if prompted; leave for ~27-30 minutes at the expected ~0.55 MB/s RecoveryOS rate. Do not interrupt; monitor `server-stdout.log` and G6/router logs.
+- After RecoveryOS reaches the language/Utilities screen: open Utilities -> Terminal, run `diskutil list`; check whether the USB installer is visible; use `bless`/`asr`/diskutil from RecoveryOS (no TDM or ANS2 exploit needed).
+
