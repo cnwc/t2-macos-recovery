@@ -130,3 +130,13 @@ truly boot-persistent launchd job, and that remains the rejected path.
 A local backup of the persistent payload was saved to
 `/home/cnw/g6/backups/t2-payload/g6-persist/` (outside the repo; proprietary
 BridgeOS helpers are not committed).
+
+## Boot-arg quick check (2026-12-21)
+
+Fetched Apple's open-source `xnu` `bsd/kern/bsd_init.c` to check for a simple
+boot-arg init override. There is no `-init` / `init_prog` parser there; the
+single-user path is `-s` (RB_SINGLE), and BridgeOS's sealed rootfs has no
+`/sbin/sh` (only `/cores/binpack/bin/sh` after palera1n). `bsdmgpath` is the
+BaseSystem disk-image path, not a general custom-init hook. This reinforces the
+decision to keep the semi-tethered re-root automation rather than chase a
+normal-boot boot-arg shortcut.
