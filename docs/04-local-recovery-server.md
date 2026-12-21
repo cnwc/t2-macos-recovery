@@ -52,7 +52,7 @@ Decision: stop trying to boot the offline USB stick; use genuine Internet Recove
 ### Why the earlier local run was wrong
 
 - `/home/cnw/g6/recovery-local/BaseSystem.dmg` symlink pointed at the 653,691,436-byte (macOS 12) pair while the Mac's Internet Recovery requested the 888,615,275-byte `093-10615` image. `server4.log` shows the server started with `dmg=653691436`, so it served a mismatched total size under the Mac's ranges.
-- Both local pairs are valid Apple-signed chunklist/image pairs. A fresh Apple metadata request (macrecovery, product `093-10615`) returned a chunklist identical to `BaseSystem.848.chunklist` (3352 bytes, md5 `52d2cbfa85c7d437d2ad2cea2816e639`).
+- Both local pairs are valid Apple-signed chunklist/image pairs. Fresh Apple metadata (macrecovery, product `093-10615`) was fetched with `AssetToken`; direct Apple-IP fetch bypassing the router gave chunklist bytes identical to `BaseSystem.848.chunklist` (3352 bytes, md5 `52d2cbfa85c7d437d2ad2cea2816e639`) and the first 1 MiB of the image identical to `BaseSystem.848.dmg`. (The `CH`/`AH` response fields are not the file hashes; do not compare them directly.)
 - Fixed symlinks: `BaseSystem.dmg -> BaseSystem.848.dmg`, `BaseSystem.chunklist -> BaseSystem.848.chunklist`.
 
 ### Current direct-cache setup
