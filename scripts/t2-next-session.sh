@@ -11,8 +11,8 @@
 # Usage:
 #   PALERA1N=/path/to/palera1n ./scripts/t2-next-session.sh [probe|apply]
 #
-# Env: PALERA1N, PALERA1N_TIMEOUT (default 120s), T2_SSH_SOCK,
-#      T2_SNAPSHOT_DIR, T2_ADDR (override link-local), T2_LOG
+# Env: PALERA1N, PALERA1N_TIMEOUT (default 120s), PYTHON (auto-detected),
+#      T2_SSH_SOCK, T2_SNAPSHOT_DIR, T2_ADDR (override link-local), T2_LOG
 #      (default /tmp/t2-next-session.log)
 # Modes: probe (inspect MacEFIUtil/USB/policy), apply (write documented pair).
 set -euo pipefail
@@ -27,6 +27,15 @@ esac
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PALERA1N="${PALERA1N:-palera1n}"
 PALERA1N_TIMEOUT="${PALERA1N_TIMEOUT:-120}"
+PYTHON="${PYTHON:-}"
+if [ -z "$PYTHON" ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    PYTHON="$(command -v python3)"
+  elif command -v nix >/dev/null 2>&1; then
+    PYTHON="$(nix eval --raw nixpkgs#python3.outPath 2>/dev/null || true)/bin/python3"
+  fi
+fi
+[ -x "$PYTHON" ] || { echo "python3 not found; set PYTHON=/path/to/python3 or run inside 'nix shell nixpkgs#python3'" >&2; exit 1; }
 SOCK="${T2_SSH_SOCK:-/tmp/t2-root-ssh.sock}"
 SNAP_DIR="${T2_SNAPSHOT_DIR:-$PWD/t2-snapshots}"
 LOG="${T2_LOG:-/tmp/t2-next-session.log}"
@@ -53,11 +62,14 @@ has_apple_pid() {
 }
 
 find_t2_iface() {
-  local d dev
+  local d dev real parent
   for d in /sys/class/net/*; do
     dev="${d##*/}"
-    [ -r "$d/device/idVendor" ] || continue
-    [ "$(cat "$d/device/idVendor" 2>/dev/null)" = "05ac" ] || continue
+    real="$(readlink -f "$d/device" 2>/dev/null || true)"
+    [ -n "$real" ] || continue
+    parent="$(dirname "$real")"
+    [ -r "$parent/idVendor" ] || continue
+    [ "$(cat "$parent/idVendor" 2>/dev/null)" = "05ac" ] || continue
     echo "$dev"
     return 0
   done
@@ -89,32 +101,40 @@ if [ "$PALERA1N_RC" -ne 0 ]; then
   exit "$PALERA1N_RC"
 fi
 
-echo "Waiting for T2 NCM interface (05ac:8600)..."
-IFACE=""
+echo "Waiting for T2 USB device (05ac:8600)..."
 for _ in $(seq 1 90); do
-  IFACE="$(find_t2_iface || true)"
-  [ -n "$IFACE" ] && break
+  has_apple_pid 8600 && break
   sleep 1
 done
-[ -n "$IFACE" ] || {
-  echo "T2 NCM interface (05ac:8600) did not appear. Check dmesg and the USB state;"
+has_apple_pid 8600 || {
+  echo "T2 USB device (05ac:8600) did not appear. Check the USB state;"
   echo "the T2 may need another palera1n run from DFU." >&2
   exit 1
 }
-echo "Interface: $IFACE"
+echo "T2 USB 05ac:8600 present; loading patched cdc_ncm..."
 
 MODPATH="$(modinfo -n cdc_ncm 2>/dev/null || true)"
 if [ -z "$MODPATH" ]; then
   echo "Cannot locate cdc_ncm module (modinfo failed)." >&2
   exit 1
 fi
-sudo python3 "$HERE/patch-cdc-ncm.py" --module "$MODPATH" --out /tmp/cdc_ncm_patched.ko
+"$PYTHON" "$HERE/patch-cdc-ncm.py" --module "$MODPATH" --out /tmp/cdc_ncm_patched.ko
 sudo rmmod cdc_mbim cdc_wdm cdc_ncm 2>/dev/null || true
 sudo insmod /tmp/cdc_ncm_patched.ko
 sleep 1
 
-IFACE="$(find_t2_iface || true)"
-[ -n "$IFACE" ] || { echo "Interface disappeared after module reload." >&2; exit 1; }
+echo "Waiting for T2 NCM interface..."
+IFACE=""
+for _ in $(seq 1 30); do
+  IFACE="$(find_t2_iface || true)"
+  [ -n "$IFACE" ] && break
+  sleep 1
+done
+[ -n "$IFACE" ] || {
+  echo "T2 NCM network interface did not appear after loading patched cdc_ncm." >&2
+  exit 1
+}
+echo "Interface: $IFACE"
 "$HERE/t2-link.sh" "$IFACE"
 
 ping -6 -c 1 -W 1 "ff02::1%$IFACE" >/dev/null 2>&1 || true
@@ -144,9 +164,7 @@ OUT="$SNAP_DIR/NVRAM_NEW.snapshot.$MODE.$STAMP"
 ssh_t2 'cat /private/var/db/NVRAM_NEW.snapshot' > "$OUT" || true
 if [ -s "$OUT" ]; then
   echo "Pulled snapshot: $OUT"
-  if command -v python3 >/dev/null 2>&1; then
-    python3 "$HERE/parse-t2-nvram-snapshot.py" "$OUT" || true
-  fi
+  "$PYTHON" "$HERE/parse-t2-nvram-snapshot.py" "$OUT" || true
 else
   echo "Snapshot pull failed or empty (file may be missing)."
   rm -f "$OUT"

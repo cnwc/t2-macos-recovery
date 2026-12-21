@@ -45,4 +45,4 @@ If no picker appears and the Mac jumps to the globe, check the adapter on a PC U
 - T2 Secure Boot originally blocked external boot (`AppleSecureBootPolicy=02`, `StartupManagerPolicy=00`).
 - After setting No Security + External Boot On (`03`) via T2 root, holding Option **still skipped the picker** and fell back to Internet Recovery with two adapters tried.
 - The stick was not visible in T2's own disk list; this may be normal (external USB ports on the Intel side) or may indicate the adapter/stick is not reaching the Mac at all.
-- Next tests: third adapter/direct USB-C stick, startup manager key timing, T2 USB visibility via the probe, and NVRAM policy validation (`docs/03`, `docs/06`, `docs/07`).
+- 2026-12-21 afternoon: T2 root probe ran; `MacEFIUtil -v` (GUID-qualified names) confirmed `AppleSecureBootPolicy=%00`, `StartupManagerPolicy=%03`; `apply` reset the inferred `AppleSecureBootUefiPolicy` to `%02` and it was verified in `MacEFIUtil -v` and the pulled snapshot. Next test is a real Option-key boot with the stick attached (see `docs/06`).

@@ -38,19 +38,20 @@ Fix: clear the `FLAG_LINK_INTR` bit in `cdc_ncm_info.flags`:
 
 - Stock flags value: `0x3830`
 - Patched flags value: `0x3230`
-- Exact change in the running kernel's `cdc_ncm.ko` (kernel 7.3.5-zen1, uncompressed module): at file offset `0x5658` (22104), `30 38 00 00` → `30 32 00 00` (the `0x38` byte is at `0x5659`).
+- Byte change in uncompressed `cdc_ncm.ko`: `30 38 00 00` → `30 32 00 00` (32-bit flags value 0x3830 → 0x3230).
+- The file offset **moves between kernel builds**: in the 7.3.5-zen1 build used on 2026-12-21 the pattern is in `.rodata` at `0x57a0` (earlier notes saying 0x5658/0x5659 were wrong). The script now auto-locates the single pattern in ELF `.rodata` and only uses `--offset` when explicitly given.
 
-Run the patch script (as root):
+Run the patch script (unprivileged; it only reads the module and writes /tmp), then reload the module as root:
 
 ```sh
-sudo python3 scripts/patch-cdc-ncm.py \
+python3 scripts/patch-cdc-ncm.py \
   --module /run/booted-system/kernel-modules/lib/modules/$(uname -r)/kernel/drivers/net/usb/cdc_ncm.ko.xz \
   --out /tmp/cdc_ncm_patched.ko
 sudo rmmod cdc_mbim cdc_wdm cdc_ncm 2>/dev/null || true
 sudo insmod /tmp/cdc_ncm_patched.ko
 ```
 
-The script decompresses `.ko.xz` if needed, validates the original byte/pattern and writes the patched uncompressed module. It refuses to patch if the expected pattern is not found.
+The script decompresses `.ko.xz` if needed, validates the original byte/pattern and writes the patched uncompressed module. It refuses to patch if the expected pattern is not found; override with `--offset` only after checking a different build manually.
 
 Journal should then show:
 

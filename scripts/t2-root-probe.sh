@@ -65,8 +65,8 @@ probe_usb() {
   else
     ls -l /dev/disk* 2>/dev/null || true
   fi
-  echo "--- ioreg USB/storage matches ---"
-  ioreg -l -w0 2>/dev/null | grep -iE 'USB (Product|Vendor|Serial)|Mass Storage|BSD Name|SanDisk|External|IOUSBHostDevice' | head -100 || true
+  echo "--- ioreg IOUSB (T2-side; external ports are on the Intel side) ---"
+  ioreg -p IOUSB -l -w0 2>/dev/null | grep -iE 'USB (Product|Vendor|Serial)|Mass Storage|IOUSBHostDevice|BSD Name' | head -80 || true
 }
 
 set_policy() {
@@ -96,8 +96,11 @@ probe_mace() {
   "$MACE" -h 2>&1 | head -40 || true
   echo "--- MacEFIUtil -V/--help ---"
   "$MACE" --help 2>&1 | head -40 || true
-  echo "--- MacEFIUtil -v read-only probes ---"
-  for n in AppleSecureBootPolicy AppleSecureBootUefiPolicy StartupManagerPolicy; do
+  echo "--- MacEFIUtil -v read-only probes (GUID-qualified names) ---"
+  for n in \
+    "$G_SEC:AppleSecureBootPolicy" \
+    "$G_SEC:AppleSecureBootUefiPolicy" \
+    "$G_START:StartupManagerPolicy"; do
     echo "--- $n"
     "$MACE" -v "$n" 2>&1 || true
   done

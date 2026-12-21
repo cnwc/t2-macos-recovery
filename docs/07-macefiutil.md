@@ -87,11 +87,28 @@ Other binary evidence:
 - `MacEFIMultiversePlugin` imports `_createNvramHostInterface`, `_saveNVRAMSnapshot`,
   `_saveeSPISnapshot`, `_setNVRAMVariable`.
 
+## Runtime observations (palera1n-rooted T2, 2026-12-21 ~16:58)
+
+- `/usr/bin/MacEFIUtil` exists on the live T2 (97,808 bytes) and prints `dev-fused: no.`
+  on startup; `-h`, `-v` still work on this non-dev-fused unit.
+- `-v` variable names must be **GUID-qualified**:
+  `94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootPolicy` works; bare
+  `AppleSecureBootPolicy` returns `failed to get NVRAM variable ..., ret=0xe00002f0`.
+- After `t2-root-probe.sh apply` (backup + `nvram -m -s`):
+  `MacEFIUtil -v` returned `%00` for `AppleSecureBootPolicy`, `%02` for
+  `AppleSecureBootUefiPolicy` (restored to the observed baseline) and `%03` for
+  `StartupManagerPolicy`. The pulled snapshot matched.
+- `7c436110-ab2a-4bbb-a880-fe41995c9f82:efi-boot-device` and `...:efi-boot-device-data`
+  are absent (not found).
+- On T2 `ioreg -p IOUSB` shows only Root, and `/dev/disk0..3` are its internal disks;
+  T2 does not see downstream USB storage (external ports belong to the Intel side),
+  so T2 disk absence is not proof that the USB stick is not attached to the Mac.
+- `-w`, `-n`, `-r` were not exercised; treat them as untested and back up first.
+
 ## Next-session experiment (safe first)
 
 1. Run `scripts/t2-root-probe.sh probe`: this records `MacEFIUtil -h`, selected
-   `strings`, read-only `-v` attempts for the three policy names, related files,
-   USB visibility, and policy values.
+   `strings`, GUID-qualified `-v` reads, related files, T2-side USB visibility, and policy values.
 2. Run `apply` to restore the inferred `AppleSecureBootUefiPolicy` to `%02` and
    reapply only `AppleSecureBootPolicy=%00` + `StartupManagerPolicy=%03`.
 3. Reboot and test Option.

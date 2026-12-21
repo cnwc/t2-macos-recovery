@@ -19,9 +19,17 @@ End of the 2026-12-20/21 session. The machine is still not booting macOS, but th
 3. **Option-key delivery/timing.** Try holding left Option before pressing power and keep holding ~20 s; try the other USB-C port; test an external USB keyboard if available. The same keyboard already works for DFU key combos (Right Shift + Left Option + Left Control).
 4. **Alternative boot path.** If startup manager remains inaccessible, explore the T2/Intel NVRAM boot-device path (`efi-boot-device` / `efi-boot-device-data`) or improve the local recovery download path. The local recovery server works; the bottleneck is the Mac's recoveryOS Wi-Fi downloader.
 
+## Live status — 2026-12-21 ~17:00
+
+- Mac in DFU (`05ac:1227`) → palera1n v2.4 succeeded (`Checkmate!`, PongoOS, kernel boot) → T2 USB `05ac:8600`.
+- `cdc_ncm.ko.xz` auto-patched at `.rodata` offset `0x57a0` (0x3830 → 0x3230); patched module loaded; T2 NCM interface appeared as `enp4s0u1i1`; root SSH on port 44 worked (`root` / `alpine`).
+- `t2-root-probe.sh probe` ran: `/usr/bin/MacEFIUtil` v0.2.9 exists; `dev-fused: no.`; `-v` with GUID-qualified names returned `AppleSecureBootPolicy=%00`, `AppleSecureBootUefiPolicy=%00`, `StartupManagerPolicy=%03`; bare variable names do not work; `efi-boot-device*` absent; T2 IOUSB root only; `/dev/disk0..3` internal only.
+- `apply` ran: `AppleSecureBootUefiPolicy` reset to `%02`, while `AppleSecureBootPolicy=%00` and `StartupManagerPolicy=%03` stayed; confirmed via `MacEFIUtil -v` and pulled snapshot (`%00/%02/%03`).
+- **Next physical step:** attach the USB installer stick (direct USB-C or known-good adapter), keep charger, force off, hold left Option, press power, keep Option held ~20 s; report picker/globe/black.
+
 ## Next session asks
 
-- Reconnect USB, put Mac in DFU (`05ac:1227`), and run palera1n so the T2 is rooted again.
+- Reconnect USB, put Mac in DFU (`05ac:1227`), and run palera1n so the T2 is rooted again if needed.
 - Bring/verify a known-good USB-C-to-USB-A adapter (or a direct USB-C stick) and the built installer stick.
 - Tell any result of Option tries precisely: black/picker screen, globe, or black+reboot.
 
