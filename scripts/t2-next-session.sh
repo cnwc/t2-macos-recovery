@@ -180,10 +180,24 @@ finally:
 PYPROBE
 }
 
+echo "Waiting for T2 SSH port 44 (up to 45s)..."
+for _ in $(seq 1 45); do
+  port_open 44 && break
+  sleep 1
+done
 if ! port_open 44; then
   if [ "$PALERA1N_TELNETD" != "1" ]; then
     echo "SSH port 44 is unavailable and PALERA1N_TELNETD is disabled." >&2
     echo "Re-run with PALERA1N_TELNETD=1 (-T) or restore built-in dropbear." >&2
+    exit 1
+  fi
+  echo "Waiting for telnet port 46 (up to 20s)..."
+  for _ in $(seq 1 20); do
+    port_open 46 && break
+    sleep 1
+  done
+  if ! port_open 46; then
+    echo "Neither SSH port 44 nor telnet port 46 is available." >&2
     exit 1
   fi
   echo "SSH port 44 unavailable; bootstrapping the persistent dropbear payload via telnet port 46..."
