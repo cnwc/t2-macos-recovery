@@ -63,3 +63,10 @@ Decision: stop trying to boot the offline USB stick; use genuine Internet Recove
 - Mac flow: boot normally or hold Option+Command+R to reach the globe; connect to `timonpro` Wi-Fi if prompted; leave for ~27-30 minutes at the expected ~0.55 MB/s RecoveryOS rate. Do not interrupt; monitor `server-stdout.log` and G6/router logs.
 - After RecoveryOS reaches the language/Utilities screen: open Utilities -> Terminal, run `diskutil list`; check whether the USB installer is visible; use `bless`/`asr`/diskutil from RecoveryOS (no TDM or ANS2 exploit needed).
 
+### First retry result (21:04:57-21:19:45): stalled at ~78%, then -2003F
+
+- Mac requested chunklist and dmg at 21:04:57 and received ~700,330,443 bytes of 888,615,275 (~78%), averaging ~0.79 MB/s, then stopped reading at ~21:19:45 (~14m48s after start).
+- Server and SSH tunnel stayed ESTAB; router's dropbear TCP socket to `192.168.10.155` still had ~1.74 MB queued while the Wi-Fi station went inactive, and the Mac displayed `-2003F` without closing the TCP connection. This was a Mac-side RecoveryOS downloader/Wi-Fi stall-timeout, not server cache corruption or a router disconnect.
+- Retry hardening: `local-recovery-server.py` now mirrors the reference project's response behavior: no `Content-Length` on multipart responses, leading CRLF before each boundary, 64 KiB paced writes, 4.5 MB/s rate cap (`RECOVERY_SPEED_MBPS`), Cache-Control no-cache, and explicit flush. Restarted at 21:27:55; chunklist and multipart range tests pass locally and through the router tunnel.
+- Retry flow: reboot the Mac, enter Internet Recovery (`Option+Command+R`), connect `timonpro`; the old stalled TCP connection clears on reboot and server/tunnel/DNS remain ready.
+

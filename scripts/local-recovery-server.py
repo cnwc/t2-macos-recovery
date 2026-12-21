@@ -24,6 +24,8 @@ DMG = BASE / "BaseSystem.dmg"
 OSR_RESPONSE = BASE / "osrecovery-response.txt"
 LOG = BASE / "server.log"
 BOUNDARY = "9B89A7DEB24B8B0B"
+SPEED_MBPS = float(os.environ.get("RECOVERY_SPEED_MBPS", "4.5"))
+SPEED_BYTES_PER_SEC = SPEED_MBPS * 1_000_000 if SPEED_MBPS > 0 else 0
 
 if not DMG.is_file() or not CHUNKLIST.is_file() or not OSR_RESPONSE.is_file():
     raise SystemExit(
@@ -125,8 +127,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def _start_pacing(self):
+        self._rate_start = time.monotonic()
+        self._sent = 0
+
+    def _write_paced(self, data):
+        self.wfile.write(data)
+        self._sent += len(data)
+        if SPEED_BYTES_PER_SEC > 0:
+            delay = self._sent / SPEED_BYTES_PER_SEC - (time.monotonic() - self._rate_start)
+            if delay > 0:
+                time.sleep(delay)
+
     def serve_dmg(self):
         size = _DMG_SIZE
+        self._start_pacing()
         rh = self.headers.get("Range")
         if not rh:
             headers = [
@@ -195,21 +210,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
 
         parts = []
-        total = 0
         for s, e in ranges:
-            head = ("--%s\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes %d-%d/%d\r\n\r\n" % (BOUNDARY, s, e, size)).encode()
+            head = ("\r\n--%s\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes %d-%d/%d\r\n\r\n" % (BOUNDARY, s, e, size)).encode()
             parts.append((head, s, e))
-            total += len(head) + (e - s + 1) + 2
-        tail = ("--%s--\r\n" % BOUNDARY).encode()
-        total += len(tail)
+        tail = ("\r\n--%s--\r\n" % BOUNDARY).encode()
 
         headers = [
             ("Server", "dlb/1.0.2"),
             ("X-Apple-MS-Content-Length", str(size)),
             ("X-iCloud-Content-Length", str(size)),
             ("Accept-Ranges", "bytes"),
+            ("Cache-Control", "max-age=0, no-cache"),
             ("Content-Type", "multipart/byteranges; boundary=%s" % BOUNDARY),
-            ("Content-Length", str(total)),
         ]
         self._headers(206, headers)
         if self.command == "HEAD":
@@ -221,13 +233,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     fh.seek(s)
                     left = e - s + 1
                     while left > 0:
-                        chunk = fh.read(min(1024 * 1024, left))
+                        chunk = fh.read(min(65536, left))
                         if not chunk:
                             break
-                        self.wfile.write(chunk)
+                        self._write_paced(chunk)
                         left -= len(chunk)
-                    self.wfile.write(b"\r\n")
                 self.wfile.write(tail)
+                self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError) as exc:
             log("client disconnected during dmg: %r" % (exc,))
 
@@ -237,11 +249,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 fh.seek(s)
                 left = e - s + 1
                 while left > 0:
-                    chunk = fh.read(min(1024 * 1024, left))
+                    chunk = fh.read(min(65536, left))
                     if not chunk:
                         break
-                    self.wfile.write(chunk)
+                    self._write_paced(chunk)
                     left -= len(chunk)
+                self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError) as exc:
             log("client disconnected during range: %r" % (exc,))
 
@@ -255,7 +268,7 @@ if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
     BASE.mkdir(parents=True, exist_ok=True)
     open(LOG, "a").close()
-    log("starting local recovery server on 0.0.0.0:%d dmg=%d chunk=%d osrbody=%d" % (port, _DMG_SIZE, _CHUNK_SIZE, len(_OSR_BODY)))
+    log("starting local recovery server on 0.0.0.0:%d dmg=%d chunk=%d osrbody=%d speed=%.1fMB/s" % (port, _DMG_SIZE, _CHUNK_SIZE, len(_OSR_BODY), SPEED_MBPS))
     srv = Server(("0.0.0.0", port), Handler)
     try:
         srv.serve_forever()
