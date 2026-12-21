@@ -308,3 +308,18 @@ Still no `05ac:1800` UTDM. Router wireless stations showed G6 and iPhone, not th
 Mac. Next: re-root via DFU and verify whether Mac-store `true` survived this boot,
 then inspect other boot-path variables/conditions (e.g. `target-uuid`, USB
 SuperSpeed cable/port, boot policy) before another reboot attempt.
+
+### USB2-only link hypothesis before further NVRAM tests (2026-12-21 20:33)
+
+Current host enumeration shows the Mac only on USB bus 3 at 480 Mbit/s
+(`3-1 05ac:8600`, USB version 2.10); the 10 Gbit/s SuperSpeed buses (4 and 6)
+have no devices. The UTDM target (`05ac:1800`, class `dc:02:01`) is documented
+as a USB3 device. If the USB-C cable is a USB2-only charge cable, TDM could
+have engaged without `05ac:1800` ever enumerating on this host.
+
+Cheap check before more DFU/NVRAM work: confirm whether the Mac screen shows a
+Target Disk Mode/Thunderbolt icon and try a known USB3/Thunderbolt-capable
+USB-C cable on the same motherboard USB-C port. If TDM is not actually engaged
+or no USB3 cable is available, TDM is optional: pivot to booting the Mac's own
+RecoveryOS or the offline USB installer instead (the goal is installing macOS,
+not TDM itself).
