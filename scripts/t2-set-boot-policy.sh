@@ -43,9 +43,10 @@ write_one() {
 }
 
 apply() {
-  echo "Applying: No Security secure boot + External Boot ON"
+  echo "Applying known-good pair: No Security secure boot + External Boot ON"
+  echo "Leaving/resetting AppleSecureBootUefiPolicy to its observed default %02"
+  write_one "$G_SEC:AppleSecureBootUefiPolicy" "%02"
   write_one "$G_SEC:AppleSecureBootPolicy" "%00"
-  write_one "$G_SEC:AppleSecureBootUefiPolicy" "%00"
   write_one "$G_START:StartupManagerPolicy" "%03"
   show
 }

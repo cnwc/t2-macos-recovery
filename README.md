@@ -17,9 +17,10 @@ The goal was to get a working macOS installation back onto a machine that only b
 | T2 root via checkm8 / palera1n v2.4 | ✅ Root SSH on bridgeOS (`05ac:8600` NCM + patched `cdc_ncm`) |
 | T2 NVRAM boot policy override (`nvram -m`) | ✅ Written, read back and persisted across reboot |
 | Mac booting the USB installer | ❌ Still skipped the Option picker → Apple logo → globe after the changes |
+| NVRAM snapshot (`NVRAM_NEW.snapshot`) | ✅ Contains `AppleSecureBootPolicy=00`, `AppleSecureBootUefiPolicy=00`, `StartupManagerPolicy=03`; persistence confirmed |
 | USB stick visibility on Mac | ❓ Unconfirmed; T2 itself does not enumerate external USB storage |
 
-**Current blocker (end of 2026-12-21 session):** after setting `AppleSecureBootPolicy=00`, `AppleSecureBootUefiPolicy=00` and `StartupManagerPolicy=03`, holding Option still produced no startup-manager picker and the Mac fell back to the Internet Recovery globe. Two different USB‑A→USB‑C adapters were tried. The next things to check are the NVRAM snapshot/regeneration path (`NVRAM_NEW.snapshot` / `MacEFIUtil -r` from the research write-up) and whether the Mac firmware actually enumerates the USB installer at all.
+**Current blocker (end of 2026-12-21 session):** after setting `AppleSecureBootPolicy=00`, `AppleSecureBootUefiPolicy=00` and `StartupManagerPolicy=03`, holding Option still produced no startup-manager picker and the Mac fell back to the Internet Recovery globe. Two different USB‑A→USB‑C adapters were tried. The snapshot was later parsed and does contain these values, so persistence is confirmed; the remaining tests are restoring the inferred `AppleSecureBootUefiPolicy` to `%02`, testing `MacEFIUtil -r` NVRAM regeneration, and verifying whether the Mac firmware enumerates the USB installer at all.
 
 ## Documents
 
@@ -34,6 +35,7 @@ The goal was to get a working macOS installation back onto a machine that only b
 
 - [`scripts/mac-recover.sh`](scripts/mac-recover.sh) — T2 DFU revive / full restore with `idevicerestore`.
 - [`scripts/t2-set-boot-policy.sh`](scripts/t2-set-boot-policy.sh) — run on the T2 to read, apply or restore the NVRAM boot policy.
+- [`scripts/parse-t2-nvram-snapshot.py`](scripts/parse-t2-nvram-snapshot.py) — parse a pulled `NVRAM_NEW.snapshot` ($VSS store) and inspect policy bytes.
 - [`scripts/patch-cdc-ncm.py`](scripts/patch-cdc-ncm.py) — patch `cdc_ncm.ko` flags so Linux binds the T2 NCM interface.
 - [`scripts/t2-link.sh`](scripts/t2-link.sh) — create a stable IPv6 link-local NetworkManager profile for the T2 USB link.
 - [`scripts/build-macos-usb.sh`](scripts/build-macos-usb.sh) — build a macOS 12 offline installer with SlickStick on Linux.

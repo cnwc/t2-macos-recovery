@@ -7,7 +7,7 @@ This is the key finding: with root on bridgeOS, `nvram -m` can read and write th
 | GUID | Variable | Observed before | Set to | Meaning / source |
 |---|---|---|---|---|
 | `94B73556-2197-4702-82A8-3E1337DAFBFB` | `AppleSecureBootPolicy` | `%02` | `%00` | Secure Boot: `00` No Security, `01` Medium, `02` Full. OCLP `check_ap_security_policy()`, Apple `AppleImg4Verification.h`, 5T33Z0 command reference. |
-| `94B73556-2197-4702-82A8-3E1337DAFBFB` | `AppleSecureBootUefiPolicy` | `%02` | `%00` | Also observed `%02` before; set to `%00` as the UEFI-side policy. Not mentioned in the main `t2_efi_unlock` write-up; this one is an inference. |
+| `94B73556-2197-4702-82A8-3E1337DAFBFB` | `AppleSecureBootUefiPolicy` | `%02` | `%00` (first attempt), baseline `%02` | Observed `%02` before; setting `%00` was **an inference** and is not in the main `t2_efi_unlock` write-up. The script now resets/leaves it at the observed default `%02` to avoid an extra unproven deviation. |
 | `5EEB160F-45FB-4CE9-B4E3-610359ABF6F8` | `StartupManagerPolicy` | `%00` | `%03` | External boot policy. munkireport's T2 check treats `%03` as `EXTERNALBOOT_ON` and `%00` as `EXTERNALBOOT_OFF`. |
 | `5EEB160F-45FB-4CE9-B4E3-610359ABF6F8` | `StartupManagerManagedPolicy` | `%00` | unchanged | Managed/MDM override; leave alone. |
 | `94B73556-2197-4702-82A8-3E1337DAFBFB` | `AppleSecureBootManagedPolicy` | `%00` | unchanged | Leave alone. |
@@ -25,14 +25,14 @@ nvram -m -x "94B73556-2197-4702-82A8-3E1337DAFBFB:AppleSecureBootPolicy"
 nvram -m -x "94B73556-2197-4702-82A8-3E1337DAFBFB:AppleSecureBootUefiPolicy"
 nvram -m -x "5EEB160F-45FB-4CE9-B4E3-610359ABF6F8:StartupManagerPolicy"
 
-# Apply: No Security secure boot + external boot allowed
+# Apply: the documented known-good pair (leave AppleSecureBootUefiPolicy at %02)
+nvram -m "94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootUefiPolicy=%02"
 nvram -m "94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootPolicy=%00"
-nvram -m "94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootUefiPolicy=%00"
 nvram -m "5eeb160f-45fb-4ce9-b4e3-610359abf6f8:StartupManagerPolicy=%03"
 
 # Force sync to storage
+nvram -m -s "94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootUefiPolicy=%02"
 nvram -m -s "94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootPolicy=%00"
-nvram -m -s "94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootUefiPolicy=%00"
 nvram -m -s "5eeb160f-45fb-4ce9-b4e3-610359abf6f8:StartupManagerPolicy=%03"
 ```
 
@@ -52,6 +52,18 @@ Observed after writing:
 ```
 
 `ioreg` also showed `MacEFIManager` property `AppleSecureBootPolicy = 0`. The values survived a reboot and a later palera1n boot.
+
+## Snapshot verification (2026-12-21 06:07)
+
+The file `/private/var/db/NVRAM_NEW.snapshot` was downloaded from the T2 after the writes and reboot. It is a plaintext `$VSS` store with 45 entries; parsing it with `scripts/parse-t2-nvram-snapshot.py` showed:
+
+```
+94B73556-2197-4702-82A8-3E1337DAFBFB:AppleSecureBootPolicy = %00
+94B73556-2197-4702-82A8-3E1337DAFBFB:AppleSecureBootUefiPolicy = %00
+5EEB160F-45FB-4CE9-B4E3-610359ABF6F8:StartupManagerPolicy = %03
+```
+
+So `nvram -m -s` did persist the values into `NVRAM_NEW.snapshot`; a stale/not-written snapshot is ruled out. No `efi-boot-device`, `efi-boot-device-data` or `recovery-boot-mode` variables are present. The next unknowns are whether `AppleSecureBootUefiPolicy=%00` is an invalid/extra deviation (reset to `%02` in `apply`) and whether Intel needs an NVRAM regeneration via `MacEFIUtil -r`.
 
 ## Backup and restore
 
@@ -74,7 +86,7 @@ Check the original values on your own machine before restoring; do not blindly t
 - **T2 chip secure boot remains enabled.** Apple's documentation says the Startup Security Utility policy applies to the Intel processor's chain of trust; the T2's own secure boot is always in effect.
 - **Lower security:** No Security + external boot is a deliberate downgrade for recovery. Restore Full Security/Medium Security after installing macOS if desired, via Startup Security Utility in Recovery or these variables.
 - **Not yet proven to affect the Intel startup manager on this Mac:** after applying these values, holding Option still produced no picker and went to Internet Recovery. The next investigation is whether the NVRAM snapshot used at Intel boot needs regeneration.
-- **NVRAM snapshot / `MacEFIUtil -r`:** the `t2_efi_unlock` write-up describes deleting `/var/db/NVRAM_NEW.snapshot` and running `MacEFIUtil -r` in a T2 ramdisk to force NVRAM regeneration. `NVRAM_NEW.snapshot` and `MacEFI.hash` exist on this machine at `/private/var/db/`. We have not yet tested that regeneration path; it may be required for the Intel side to pick up policy changes reliably.
+- **NVRAM snapshot / `MacEFIUtil -r`:** the `t2_efi_unlock` write-up describes deleting `/var/db/NVRAM_NEW.snapshot` and running `MacEFIUtil -r` in a T2 ramdisk to force NVRAM regeneration. `NVRAM_NEW.snapshot` and `MacEFI.hash` exist on this machine at `/private/var/db/`. `MacEFIUtil` is a T2/bridgeOS utility (listed in `hack-different/apple-knowledge` “Fun Utilities and Locations on the T2”; it is not in the macOS 12 BaseSystem). We have not yet tested regeneration on this machine; a next-session test is: confirm `/usr/bin/MacEFIUtil`, back up the snapshot, remove `/private/var/db/NVRAM_NEW.snapshot`, run `MacEFIUtil -r`, reapply `apply`, reboot, and test Option. Deleting the snapshot resets NVRAM; copy the backup back if needed.
 - **Writing while patched:** the writes were done in a palera1n-booted T2 kernel; `-s` synced and values were persisted. That is good, but does not by itself prove Intel UEFI consumed them.
 
 ## References
