@@ -140,3 +140,27 @@ single-user path is `-s` (RB_SINGLE), and BridgeOS's sealed rootfs has no
 BaseSystem disk-image path, not a general custom-init hook. This reinforces the
 decision to keep the semi-tethered re-root automation rather than chase a
 normal-boot boot-arg shortcut.
+
+## BridgeOS launchd boot-path correction (2026-12-21)
+
+Pulled `/sbin/launchd` from the rooted T2 and inspected its embedded bootstrap
+config (`<key>Bootstrap</key> ... <key>Paths</key>`). BridgeOS launchd scans
+only:
+
+- `/System/Library/LaunchDaemons`
+- `/System/Library/LaunchAngels`
+- `/AppleInternal/Library/LaunchDaemons`
+- `/AppleInternal/Library/LaunchAngels`
+- `/System/Library/DeveloperModeLaunchDaemons`
+
+It does **not** scan `/Library/LaunchDaemons` or `/Library/LaunchAgents`.
+`/AppleInternal` does not exist on the rootfs (`/private/preboot/<uuid>/AppleInternal`
+exists on preboot, but is not mounted at `/AppleInternal`), and the
+DeveloperMode directory is on the sealed rootfs (contains only
+`com.apple.instruments.deviceservice` and `com.apple.sysmond`, both gated by
+`LimitLoadToDeveloperMode`; write test returns `Read-only file system`).
+
+So the earlier `/Library/LaunchDaemons/com.g6.dropbear.plist` attempt was
+doubly ineffective on a normal boot: it was on the live root volume rather
+than the sealed snapshot, and `/Library/LaunchDaemons` is not even in the
+BridgeOS launchd search path. This closes the normal-boot LaunchDaemon route.
