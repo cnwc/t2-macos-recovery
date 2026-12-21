@@ -1,0 +1,84 @@
+# 11 — Persistence findings: palera1n on T2 is semi-tethered
+
+Date: 2026-12-21. Device: MacBook Air 2020 (A2179, MacBookAir9,1), T2 iBridge2,15,
+BridgeOS 11.0 (24P6005).
+
+## Result
+
+Persistent root across a normal reboot is **not available** through the
+`/Library/LaunchDaemons` approach. Root is re-applied per boot with palera1n
+(checkm8), as documented by palera1n itself: the exploit is semi-tethered.
+
+## Why the LaunchDaemon attempt failed
+
+On the palera1n boot the root filesystem is mounted from the sealed APFS
+snapshot:
+
+- `/dev/disk1s1 on / (apfs, sealed, read-only)`
+- `fsck_apfs` shows exactly one snapshot:
+  `com.apple.os.update-69FF585FFAE6B9DF3C1CF801C25DE05B521EFF1911A44A4C6F9E3A712B4138D1A997B0BE4F602B559FD89F6102B7AD17`
+- `/Library/LaunchDaemons` on that snapshot is empty.
+
+When `/` was remounted `mount -uw /` and a plist was written to
+`/Library/LaunchDaemons/com.g6.dropbear.plist`, it worked for that boot (the
+dropbear log shows authenticated connections), but after a reboot the directory
+was empty again. The write went to the live root volume, not the sealed snapshot
+used at boot. `/private/var` is a separate persistent volume and did survive.
+
+So a launchd job placed in `/Library/LaunchDaemons` cannot survive a normal boot
+without modifying the sealed root snapshot (and its root hash/secure-boot
+measurements), which is not a safe/reliable path here.
+
+## What does persist
+
+`/private/var/g6-persist/` survives normal reboots and palera1n reboots. It
+contains the dropbear/mksh/binpack payload and a plist:
+
+- `/private/var/g6-persist/com.g6.dropbear.plist`
+
+That plist can be loaded manually after each palera1n boot:
+
+```sh
+/cores/binpack/bin/launchctl load /private/var/g6-persist/com.g6.dropbear.plist
+```
+
+This is only a per-boot helper: normal BridgeOS launchd does not scan
+`/private/var` for startup plists.
+
+## Built-in SSH gotcha found and cleared
+
+Earlier testing with `launchctl unload -w /cores/binpack/Library/LaunchDaemons/dropbear-5.plist`
+wrote a persistent disabled override for the label `dropbear-bridgeos-ncm` into
+`/private/var/db/com.apple.xpc.launchd/disabled.plist`. That is why later
+palera1n boots had no SSH on port 44 even though the kernel booted.
+
+The file was backed up to `/home/cnw/g6/backups/t2-launchd/disabled.plist.before`
+and reset to an empty dict on 2026-12-21. On the next palera1n boot the built-in
+dropbear should work again without the `-T` fallback.
+
+## Recovery fallback that worked while SSH was disabled
+
+Run palera1n with `-T`:
+
+```sh
+palera1n -f -T -v
+```
+
+That enables the unauthenticated telnet daemon on port 46 on all interfaces
+(link-local `fe80::cc6b:8cff:fea1:5559%enp4s0u1i1`). Port 46 gave a direct uid 0
+shell after Telnet option negotiation. This was used to:
+
+- inspect the sealed rootfs and `/private/var`
+- recover the disabled `dropbear-bridgeos-ncm` state
+- load `/private/var/g6-persist/com.g6.dropbear.plist` temporarily
+- restore SSH on port 44 for the current boot
+
+## Practical state
+
+- Root now: yes, over SSH port 44 (`root` / `alpine`, link-local IPv6 on
+  `enp4s0u1i1`), because the payload's launchd job is loaded manually.
+- Root after normal reboot: no; the Mac returns to unrooted BridgeOS/globe.
+- To regain root: put the Mac in DFU and run `palera1n -f -v` (the PC-side
+  `scripts/t2-next-session.sh` automates the DFU/root/SSH/Cdc-NCM path). If
+  built-in SSH is ever missing again, add `-T` and use port 46.
+- `/private/var/g6-persist` payload and its plist survive; reuse them.
