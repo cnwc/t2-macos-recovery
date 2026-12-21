@@ -1,0 +1,46 @@
+# 14 — Globe screen after boot-target injection, and recovery-image abuse plan
+
+Date: 2026-12-21 ~23:20–23:50. MacBook Air 2020 (`MacBookAir9,1`, A2179, T2 `iBridge2,15`), BridgeOS 11.0 / 24P6005.
+
+## What happened in the boot-target experiment
+
+1. With T2 root (palera1n from DFU), both `efi-boot-next` and `efi-boot-device` were written in the Mac NVRAM store (`7C436110-AB2A-4BBB-A880-FE41995C9F82`) to an XML SlingShot boot target for the offline installer USB:
+   - `IOPropertyMatch UUID` = USB partition UUID `0A043F54-E3A1-4124-ABB4-F5272F0DE328`
+   - `Path` = `\System\Library\CoreServices\boot.efi`
+   - Stored as XML bytes ending in NUL (`nvram -m "VAR=<xml>%00"`; `%00` is interpreted as a NUL byte by `nvram`).
+2. The NVRAM snapshot verified both variables byte-for-byte; the Mac was rebooted normally from T2 root.
+3. The screen stayed **black** after the reboot. Both `efi-boot-next` and `efi-boot-device` were still present after the next DFU root, so the firmware had not consumed/recognized them as a boot target.
+4. After re-rooting the T2 from DFU at 23:37, the Mac later showed the **globe / Internet Recovery network picker** (not the full RecoveryOS Utilities screen). The router had no Mac Wi-Fi station/lease active at the check, so no recovery download was in progress.
+5. `MacEFIManager` ioreg state changed from the earlier baseline (`X86BootState=0`, `X86SecBootState=0`) to:
+   - `X86OSBooted=0`
+   - `X86BootState=6`
+   - `X86SecBootState=255`
+   This indicates the Intel host attempted its boot path and fell into the SlingShot Internet Recovery fallback instead of sitting black. The boot target was not accepted as a bootable OS.
+
+## Why the globe appeared
+
+- T2 root/palera1n re-boots the T2 and lets the Intel host continue its normal UEFI boot path.
+- With no usable boot target (our `efi-boot-device`/`efi-boot-next` XML either did not match the USB media or was not honored), the Intel firmware falls back to its built-in SlingShot Internet Recovery globe.
+- The earlier `recovery-boot-mode=unused` injection was confirmed consumed (absent from NVRAM after reboot), so it was not the cause of the later globe.
+
+## T2 root vs Internet Recovery disk writes
+
+- T2 root does **not** give access to the internal 256 GB SSD. That disk is attached to the host-visible ANS2 controller (`106b:2005`), separate from the embedded BridgeOS controller (`106b:2002`).
+- The globe state is pre-boot firmware UI; it has no shell/root and is not writing the SSD. RecoveryOS only gets SSD access after the BaseSystem image downloads and boots on the Intel host.
+- Therefore T2 root cannot intercept the Internet Recovery downloader's disk I/O or write the SSD directly. T2 root can only manipulate BridgeOS, NVRAM, eSPI/ME snapshots (patched `MacEFIUtil`), and T2-side devices.
+
+## Useful abuse surface from the globe state
+
+1. **Full control of the recovery network path.** Internet Recovery contacts `osrecovery.apple.com` (POST `/InstallationPayload/RecoveryImage`) and `oscdn.apple.com` (GET `BaseSystem.chunklist` and `BaseSystem.dmg`) using plain HTTP; DNS overrides on the router and a LAN HTTP server can supply arbitrary responses. This was already used to serve Apple's genuine cached image and chunklist.
+   - **Untested high-value test:** with `AppleSecureBootPolicy=%00` (already set on this unit), serve a *modified/unsigned* chunklist + small BaseSystem image and observe whether the pre-boot downloader rejects it on signature (expected if Apple-signed chunklist enforcement is independent of policy) or accepts/downloads it (would open a path to a custom Intel-side RecoveryOS with direct SSD access).
+   - Chunklist format observed: `CNKL` magic, 36-byte header (header size 36 at +4, version at +8, chunk count at +12, entry size 36 at +20, total header+entries size at +28), 36-byte entries `[uint32 LE chunk length][SHA-256 32 bytes]`, 256-byte trailing signature block.
+2. **NVRAM boot-target correction while T2 root is live:** retry with USB *volume* UUID `263E2C9A-B47D-33D6-BE5C-C074DF5C9788`, try a binary `efi-boot-device-data`, or clear the stale `efi-boot-next`/`efi-boot-device` and test again.
+3. **`MacEFIUtil -i` / `allowX86ToBootEv`:** `-i` is blocked by a second x86-state guard ("The x86 is not in shutdown or below. The operation '%c' is not permitted."). The earlier patch bypassed the `-m`/`-q` guard only. Patching this guard could allow `-i` to run eSPI init and `allowX86ToBootEv()`, an untested T2-side boot lever.
+4. No known direct root/shell abuse of the globe itself; parser exploitation in SlingShot firmware would be research-grade.
+
+## Current state at end of this chunk
+
+- T2 root SSH on port 44 remains live over NCM (`enp4s0u1i1`, `fe80::cc6b:8cff:fea1:5559`).
+- Mac screen: globe / network picker.
+- Mac NVRAM: `efi-boot-next` and `efi-boot-device` still point at the USB partition UUID XML; `AppleSecureBootPolicy=%00`, `AppleSecureBootUefiPolicy=%02`, `StartupManagerPolicy=%03`.
+- Next experiment: unsigned/modified local recovery image test while the globe is connected to `timonpro`.
