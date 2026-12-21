@@ -234,3 +234,31 @@ the firmware has read and written it. `02:target-uuid` remains absent
 (`Present=No`); no other TDM-related T2 variable is required based on this
 snapshot. No reboot has been done; the next normal boot is the test for
 `05ac:1800` UTDM. `t2-tdm-trigger.sh read` now prints this live stat too.
+
+## Normal reboot test result (2026-12-21 20:14)
+
+With the T2-own `enter-tdm-mode=true` set and live `ioreg` showing
+`"02:enter-tdm-mode"={"Read"=18,"Write"=2,"Present"=Yes,"Size"=4}`, triggered a
+normal reboot from the active palera1n root with `/cores/binpack/sbin/reboot`
+(`/sbin/reboot` is absent and `reboot` is not in the default PATH).
+
+PC-side USB watcher (bus 3, USB-C/ASMedia port):
+
+```
+20:14:30 Apple devices: (('3-1', '05ac', '8600', 'Apple T2 Controller', '480', '3', '1'),)
+20:14:34 Apple devices: ()
+20:14:43 Apple devices: (('3-1', '05ac', '8600', 'Apple T2 Controller', '480', '3', '1'),)
+```
+
+Result: the Mac came back only as `05ac:8600` Apple T2 Controller (480 Mbit/s,
+cdc_ncm interfaces); **no `05ac:1800` UTDM device appeared**. The T2 NCM peer
+is still `fe80::cc6b:8cff:fea1:5559%enp4s0u1i1`; ports 44 and 46 are closed and
+the SSH root shell is gone, confirming the expected semi-tethered normal boot.
+
+Conclusion: setting the T2-own `enter-tdm-mode` boolean to `true` was not enough
+by itself to trigger Target Disk Mode on a normal reboot. Next needs re-root via
+DFU and inspection of `02:enter-tdm-mode` after this boot. Candidate follow-ups:
+try the Mac-store variable as a proper boolean `true` (the Mac store still held
+the 1-byte `%01` from the earlier test, which may be an invalid boolean), and
+otherwise inspect boot policy / `boot-command` / `target-uuid` / `X86OSBooted`
+state to see whether the TDM path is reached at all.
