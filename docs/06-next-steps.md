@@ -25,6 +25,18 @@ End of the 2026-12-20/21 session. The machine is still not booting macOS, but th
 - Bring/verify a known-good USB-C-to-USB-A adapter (or a direct USB-C stick) and the built installer stick.
 - Tell any result of Option tries precisely: black/picker screen, globe, or black+reboot.
 
+### Prepared morning sequence
+
+Once root SSH on port 44 is back, copy and run `scripts/t2-root-probe.sh` on the T2:
+
+```sh
+scp -6 -P 44 scripts/t2-root-probe.sh root@<t2-link-local>:/private/var/root/
+ssh -6 -p 44 root@<t2-link-local> 'sh /private/var/root/t2-root-probe.sh probe'
+ssh -6 -p 44 root@<t2-link-local> 'sh /private/var/root/t2-root-probe.sh apply'
+```
+
+`probe` backs up `NVRAM_NEW.snapshot`, locates `MacEFIUtil` and prints its help/strings, and shows the policy values. `apply` sets the documented pair (`AppleSecureBootPolicy=%00`, `StartupManagerPolicy=%03`) and resets the inferred `AppleSecureBootUefiPolicy` to `%02`. If Option still skips the pickup after `apply`, test the experimental regeneration mode (`regen`): it backs up the snapshot, deletes it, runs `MacEFIUtil -r`, reapplies the pair, saves the post-regen snapshot, and restores the backup if the tool fails. Reboot and try Option after each change.
+
 ## Exploit research pointers (not yet done)
 
 - `MacEFIUtil -r` / NVRAM regeneration; `MacEFIManager` IOKit service and `MacEFINvramManager` class; T2 user clients (`MacEFIManagerUserClient`, `AppleFirmwareUpdateUserClient`) and their methods/entitlements.

@@ -38,6 +38,7 @@ The goal was to get a working macOS installation back onto a machine that only b
 - [`scripts/parse-t2-nvram-snapshot.py`](scripts/parse-t2-nvram-snapshot.py) — parse a pulled `NVRAM_NEW.snapshot` ($VSS store) and inspect policy bytes.
 - [`scripts/patch-cdc-ncm.py`](scripts/patch-cdc-ncm.py) — patch `cdc_ncm.ko` flags so Linux binds the T2 NCM interface.
 - [`scripts/t2-link.sh`](scripts/t2-link.sh) — create a stable IPv6 link-local NetworkManager profile for the T2 USB link.
+- [`scripts/t2-root-probe.sh`](scripts/t2-root-probe.sh) — run on the T2 next session: probe `MacEFIUtil`, apply the known-good NVRAM pair, or test `MacEFIUtil -r` regeneration.
 - [`scripts/build-macos-usb.sh`](scripts/build-macos-usb.sh) — build a macOS 12 offline installer with SlickStick on Linux.
 - [`scripts/local-recovery-server.py`](scripts/local-recovery-server.py) — sanitized local spoof of Apple's Internet Recovery endpoints.
 
