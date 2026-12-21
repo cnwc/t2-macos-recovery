@@ -98,6 +98,46 @@ Expected success signature:
    server, keep `osrecovery.apple.com` real, and use range/multipart serving; once RecoveryOS loads,
    use Terminal/Disk Utility to inspect/bless the USB installer rather than re-downloading macOS.
 
+## Exploit-side TDM trigger experiment (2026-12-21 17:39–17:43)
+
+After re-entering DFU, palera1n v2.4 ran checkm8/PongoOS and booted the T2 kernel; the patched
+cdc_ncm bound and root SSH on port 44 worked. `MacEFIUtil -h` confirmed the real write interface:
+
+```
+Usage: MacEFIUtil [-hVc] [-i [MEFI path]] [-s <plist file name>]
+       [-v <nvram variable name>] [-w <nvram variable name>=<nvram variable value>]
+```
+
+Research found an Apple NVRAM boolean used by the Intel/T2 boot path:
+
+```
+enter-tdm-mode  Enter USB Target Disk Mode  boolean  macOS/Intel
+```
+
+It also appears in T2 `ioreg` NVRAM stats (`"02:enter-tdm-mode"={"Present"=No,"Read"=1}`),
+meaning the firmware read it during boot. We set it through the T2 host NVRAM store:
+
+```sh
+G=7c436110-ab2a-4bbb-a880-fe41995c9f82
+nvram -m "$G:enter-tdm-mode=%01"
+nvram -m -s "$G:enter-tdm-mode=%01"
+```
+
+`MacEFIUtil -v "$G:enter-tdm-mode"` returned `%01`, so the write was visible to the host
+interface. We then rebooted from T2 root. Result: the T2 came back as `05ac:8600` Apple T2
+Controller with the NCM link up, but SSH port 44 was refused and the PC did **not** see
+`05ac:1800` UTDM. The reboot did not leave a palera1n root shell and did not enter TDM.
+
+Interpretation so far: `nvram -m -s` wrote the value into the Mac NVRAM store, but either the
+trigger requires a cold power cycle of the Intel boot path (T2 reboot may not reset/reboot the
+Intel side the same way), or the UEFI/bootloader consumes a different semantic/namespace for
+`enter-tdm-mode` than the T2-readable store. Next test is a physical force-off + power-on
+(without holding T first) to see whether the persisted variable triggers UTDM; if not, test
+holding T, then inspect the variable after a cold boot via a fresh palera1n root session.
+
+Reusable T2-side script: `scripts/t2-tdm-trigger.sh [read|set|clear]`. It backs up the NVRAM
+snapshot, writes/syncs the variable, and verifies with `nvram -m -x` and `MacEFIUtil -v`.
+
 ## What "Internet Recovery has no wired option" means
 
 The Recovery network picker only lists interfaces the firmware recognizes. USB-C Ethernet adapters
