@@ -278,3 +278,33 @@ re-enumerate at 20:22:44; still **no `05ac:1800` UTDM**. No Wi-Fi client joined
 the router. Next: re-root via DFU and inspect whether the synced T2-own value
 survived this boot, and if it did, investigate why TDM is not engaging; if it
 did not, the T2-own NVRAM write path needs a different persistence method.
+
+### T2-own vs Mac NVRAM store: third reboot test (2026-12-21 20:28)
+
+After the second reboot, palera1n root was recovered via DFU (the launcher now
+waits for port 44/telnet before falling back). Inspection showed:
+
+- T2-own `enter-tdm-mode` was **absent again** (`data was not found`; ioreg
+  `"02:enter-tdm-mode"={"Present"=No,"Read"=2}`), even after setting it and
+  running `nvram -s` as a separate command. The T2-own variable does not survive
+  a normal reboot, so it is not a persistent trigger.
+- The Mac NVRAM store value did survive both reboots (it still read `%01`).
+- `nvram -m "$VAR=true"` stores a 4-byte `"true"` string (not 1-byte `%01`):
+  `nvram -m -x` shows `<string>true</string>`, `MacEFIUtil -v` shows `true`, and
+  `MacEFIManager` shows `Data=<"true">` (DataSize=4). Backed up the pre-change
+  snapshot as `/private/var/db/NVRAM_NEW.snapshot.pre-tdm-bool`.
+- Updated `t2-tdm-trigger.sh` to write the Mac-store `true` value (and keep the
+  T2-own attempt only as best effort). Committed `266b6e4`.
+
+Third normal reboot test with Mac-store `enter-tdm-mode=true`:
+
+```
+20:28:50 Apple devices: (('3-1', '05ac', '8600', 'Apple T2 Controller', '480', '3', '1'),)
+20:28:50 Apple devices: ()
+20:28:56 Apple devices: (('3-1', '05ac', '8600', 'Apple T2 Controller', '480', '3', '1'),)
+```
+
+Still no `05ac:1800` UTDM. Router wireless stations showed G6 and iPhone, not the
+Mac. Next: re-root via DFU and verify whether Mac-store `true` survived this boot,
+then inspect other boot-path variables/conditions (e.g. `target-uuid`, USB
+SuperSpeed cable/port, boot policy) before another reboot attempt.
