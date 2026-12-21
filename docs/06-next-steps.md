@@ -27,15 +27,29 @@ End of the 2026-12-20/21 session. The machine is still not booting macOS, but th
 
 ### Prepared morning sequence
 
-Once root SSH on port 44 is back, copy and run `scripts/t2-root-probe.sh` on the T2:
+The host launcher automates everything except the physical DFU key combo and the two password prompts (sudo and T2 `alpine`):
+
+```sh
+cd /path/to/t2-macos-recovery
+sudo true   # enter your sudo password once before running
+PALERA1N=/path/to/palera1n ./scripts/t2-next-session.sh probe
+```
+
+Then, once satisfied with `probe`, run `./scripts/t2-next-session.sh apply`, reboot/power-cycle, and test Option. If the picker still does not appear, run `./scripts/t2-next-session.sh regen` (experimental snapshot regeneration), reboot, test Option again. Each run pulls the latest snapshot into `./t2-snapshots/` and parses it.
+
+The remote script modes are:
+
+- `probe`: backs up `NVRAM_NEW.snapshot`, locates `MacEFIUtil` and prints its help/strings, and shows policy values.
+- `apply`: sets the documented pair (`AppleSecureBootPolicy=%00`, `StartupManagerPolicy=%03`) and resets the inferred `AppleSecureBootUefiPolicy` to `%02`.
+- `regen`: backs up the snapshot, deletes it, runs `MacEFIUtil -r`, reapplies the pair, saves the post-regen snapshot, and restores the backup if the tool fails.
+
+Manual equivalent:
 
 ```sh
 scp -6 -P 44 scripts/t2-root-probe.sh root@<t2-link-local>:/private/var/root/
 ssh -6 -p 44 root@<t2-link-local> 'sh /private/var/root/t2-root-probe.sh probe'
 ssh -6 -p 44 root@<t2-link-local> 'sh /private/var/root/t2-root-probe.sh apply'
 ```
-
-`probe` backs up `NVRAM_NEW.snapshot`, locates `MacEFIUtil` and prints its help/strings, and shows the policy values. `apply` sets the documented pair (`AppleSecureBootPolicy=%00`, `StartupManagerPolicy=%03`) and resets the inferred `AppleSecureBootUefiPolicy` to `%02`. If Option still skips the pickup after `apply`, test the experimental regeneration mode (`regen`): it backs up the snapshot, deletes it, runs `MacEFIUtil -r`, reapplies the pair, saves the post-regen snapshot, and restores the backup if the tool fails. Reboot and try Option after each change.
 
 ## Exploit research pointers (not yet done)
 

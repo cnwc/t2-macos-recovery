@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Host-side launcher for the next T2 root session.
+#
+# It waits for DFU, runs palera1n, patches/loads cdc_ncm, brings up the T2 link,
+# pushes t2-root-probe.sh and t2-set-boot-policy.sh over SSH (port 44, root/alpine),
+# runs the requested mode, and pulls the NVRAM snapshot back for inspection.
+#
+# You must physically put the Mac into DFU and type the sudo / T2 SSH password
+# (alpine) when prompted. Nothing is rebooted automatically.
+#
+# Usage:
+#   PALERA1N=/path/to/palera1n ./scripts/t2-next-session.sh [probe|apply|regen]
+#
+# Env: PALERA1N, T2_SSH_SOCK, T2_SNAPSHOT_DIR, T2_ADDR (override link-local)
+set -euo pipefail
+
+MODE="${1:-probe}"
+case "$MODE" in probe|apply|regen) ;; *) echo "usage: $0 [probe|apply|regen]" >&2; exit 2 ;; esac
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PALERA1N="${PALERA1N:-palera1n}"
+SOCK="${T2_SSH_SOCK:-/tmp/t2-root-ssh.sock}"
+SNAP_DIR="${T2_SNAPSHOT_DIR:-$PWD/t2-snapshots}"
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Run this as your regular user; it calls sudo only for palera1n/modules." >&2
+  exit 1
+fi
+command -v sudo >/dev/null || { echo "sudo required" >&2; exit 1; }
+[ -x "$PALERA1N" ] || PALERA1N="$(command -v "$PALERA1N" || true)"
+[ -x "$PALERA1N" ] || { echo "palera1n binary not found; set PALERA1N=/path/to/palera1n" >&2; exit 1; }
+mkdir -p "$SNAP_DIR"
+
+has_apple_pid() {
+  local want="$1" d
+  for d in /sys/bus/usb/devices/*; do
+    [ -f "$d/idVendor" ] || continue
+    [ "$(cat "$d/idVendor" 2>/dev/null)" = "05ac" ] || continue
+    [ "$(cat "$d/idProduct" 2>/dev/null)" = "$want" ] && return 0
+  done
+  return 1
+}
+
+find_t2_iface() {
+  local d dev
+  for d in /sys/class/net/*; do
+    dev="${d##*/}"
+    [ -r "$d/device/idVendor" ] || continue
+    [ "$(cat "$d/device/idVendor" 2>/dev/null)" = "05ac" ] || continue
+    echo "$dev"
+    return 0
+  done
+  return 1
+}
+
+echo "Waiting for T2 DFU (05ac:1227), up to 10 minutes..."
+echo "  Force off: hold Power ~10 s, wait 5 s."
+echo "  Then: hold Power, add Right Shift + Left Option + Left Control, hold ~3 s, release."
+for _ in $(seq 1 600); do
+  has_apple_pid 1227 && break
+  sleep 1
+done
+if ! has_apple_pid 1227; then
+  echo "Timed out waiting for DFU." >&2
+  exit 2
+fi
+echo "DFU detected; running palera1n..."
+sudo "$PALERA1N" -f -v
+
+echo "Waiting for T2 NCM interface (05ac:8600)..."
+IFACE=""
+for _ in $(seq 1 90); do
+  IFACE="$(find_t2_iface || true)"
+  [ -n "$IFACE" ] && break
+  sleep 1
+done
+[ -n "$IFACE" ] || { echo "T2 NCM interface did not appear; check dmesg." >&2; exit 1; }
+echo "Interface: $IFACE"
+
+MODPATH="$(modinfo -n cdc_ncm 2>/dev/null || true)"
+if [ -z "$MODPATH" ]; then
+  echo "Cannot locate cdc_ncm module (modinfo failed)." >&2
+  exit 1
+fi
+sudo python3 "$HERE/patch-cdc-ncm.py" --module "$MODPATH" --out /tmp/cdc_ncm_patched.ko
+sudo rmmod cdc_mbim cdc_wdm cdc_ncm 2>/dev/null || true
+sudo insmod /tmp/cdc_ncm_patched.ko
+sleep 1
+
+IFACE="$(find_t2_iface || true)"
+[ -n "$IFACE" ] || { echo "Interface disappeared after module reload." >&2; exit 1; }
+"$HERE/t2-link.sh" "$IFACE"
+
+ping -6 -c 1 -W 1 "ff02::1%$IFACE" >/dev/null 2>&1 || true
+T2_ADDR="${T2_ADDR:-$(ip -6 neigh show dev "$IFACE" | awk '$1 ~ /^fe80::/ {print $1; exit}')}"
+if [ -z "$T2_ADDR" ]; then
+  echo "Could not discover T2 link-local; ping ff02::1%$IFACE and set T2_ADDR=..." >&2
+  exit 1
+fi
+echo "T2 address: ${T2_ADDR}%${IFACE} (SSH port 44; password: alpine)"
+
+rm -f "$SOCK"
+DEST="${T2_ADDR}%${IFACE}"
+SSH_OPTS=(-6 -p 44 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null -o ControlMaster=yes -o ControlPersist=600 -S "$SOCK")
+echo "Opening master SSH (enter alpine at the password prompt)..."
+ssh "${SSH_OPTS[@]}" "root@$DEST" 'echo T2_OK; uname -a'
+
+ssh_t2() { ssh -6 -p 44 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null -S "$SOCK" "root@$DEST" "$@"; }
+
+ssh_t2 'cat > /private/var/root/t2-root-probe.sh && chmod 755 /private/var/root/t2-root-probe.sh' < "$HERE/t2-root-probe.sh"
+ssh_t2 'cat > /private/var/root/t2-set-boot-policy.sh && chmod 755 /private/var/root/t2-set-boot-policy.sh' < "$HERE/t2-set-boot-policy.sh"
+
+echo "Running mode: $MODE"
+ssh_t2 "sh /private/var/root/t2-root-probe.sh $MODE"
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+OUT="$SNAP_DIR/NVRAM_NEW.snapshot.$MODE.$STAMP"
+ssh_t2 'cat /private/var/db/NVRAM_NEW.snapshot' > "$OUT" || true
+if [ -s "$OUT" ]; then
+  echo "Pulled snapshot: $OUT"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 "$HERE/parse-t2-nvram-snapshot.py" "$OUT" || true
+  fi
+else
+  echo "Snapshot pull failed or empty (file may be missing while regenerating)."
+  rm -f "$OUT"
+fi
+
+echo
+echo "Done. Reboot the Mac and test Option -> Startup Manager; report picker/globe/black."
+echo "The T2 SSH socket remains at $SOCK for ControlPersist if you need another command."
