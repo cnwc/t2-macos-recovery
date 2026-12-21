@@ -262,3 +262,19 @@ try the Mac-store variable as a proper boolean `true` (the Mac store still held
 the 1-byte `%01` from the earlier test, which may be an invalid boolean), and
 otherwise inspect boot policy / `boot-command` / `target-uuid` / `X86OSBooted`
 state to see whether the TDM path is reached at all.
+
+### Second reboot with proper sync (2026-12-21 20:22)
+
+The post-reboot palera1n root showed the earlier `enter-tdm-mode=true` was
+absent from the T2-own NVRAM (`data was not found`; `02:enter-tdm-mode` stat
+`{"Present"=No,"Read"=3}`). Cause: `nvram` executes options in order, so
+`nvram -s enter-tdm-mode=true` ran `-s` *before* the assignment and never
+synced the new value. Fixed `t2-tdm-trigger.sh` to run `nvram
+enter-tdm-mode=true` followed by a separate `nvram -s`, then re-set the value
+and verified `Present=Yes Size=4` and telnetd closed.
+
+Second normal reboot test: PC watcher saw `05ac:8600` disappear at 20:22:38 and
+re-enumerate at 20:22:44; still **no `05ac:1800` UTDM**. No Wi-Fi client joined
+the router. Next: re-root via DFU and inspect whether the synced T2-own value
+survived this boot, and if it did, investigate why TDM is not engaging; if it
+did not, the T2-own NVRAM write path needs a different persistence method.
