@@ -5,15 +5,19 @@
 # pushes t2-root-probe.sh and t2-set-boot-policy.sh over SSH (port 44, root/alpine),
 # runs the requested mode, and pulls the NVRAM snapshot back for inspection.
 #
-# You must physically put the Mac into DFU and type the sudo / T2 SSH password
-# (alpine) when prompted. Nothing is rebooted automatically.
+# You must physically put the Mac into DFU. Nothing is rebooted automatically.
+# palera1n runs with -T by default so an unauthenticated telnetd on the USB
+# NCM link (port 46) is available as a fallback if built-in SSH (port 44) is
+# unavailable; the helper then loads the persistent dropbear payload from
+# /private/var/g6-persist. Set PALERA1N_TELNETD=0 to disable this.
 #
 # Usage:
 #   PALERA1N=/path/to/palera1n ./scripts/t2-next-session.sh [probe|apply]
 #
-# Env: PALERA1N, PALERA1N_TIMEOUT (default 120s), PYTHON (auto-detected),
-#      T2_SSH_SOCK, T2_SNAPSHOT_DIR, T2_ADDR (override link-local), T2_LOG
-#      (default /tmp/t2-next-session.log)
+# Env: PALERA1N, PALERA1N_TIMEOUT (default 180s), PALERA1N_TELNETD (default 1),
+#      PYTHON (auto-detected), T2_SSH_SOCK, T2_SNAPSHOT_DIR, T2_ADDR
+#      (override link-local), T2_LOG (default /tmp/t2-next-session.log),
+#      SUDO_ASKPASS and SSH_ASKPASS for unattended runs.
 # Modes: probe (inspect MacEFIUtil/USB/policy), apply (write documented pair).
 set -euo pipefail
 
@@ -26,7 +30,8 @@ esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PALERA1N="${PALERA1N:-palera1n}"
-PALERA1N_TIMEOUT="${PALERA1N_TIMEOUT:-120}"
+PALERA1N_TIMEOUT="${PALERA1N_TIMEOUT:-180}"
+PALERA1N_TELNETD="${PALERA1N_TELNETD:-1}"
 PYTHON="${PYTHON:-}"
 if [ -z "$PYTHON" ]; then
   if command -v python3 >/dev/null 2>&1; then
@@ -47,6 +52,10 @@ if [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 command -v sudo >/dev/null || { echo "sudo required" >&2; exit 1; }
+SUDO_CMD=(sudo)
+if [ -n "${SUDO_ASKPASS:-}" ]; then
+  SUDO_CMD=(sudo -A)
+fi
 [ -x "$PALERA1N" ] || PALERA1N="$(command -v "$PALERA1N" || true)"
 [ -x "$PALERA1N" ] || { echo "palera1n binary not found; set PALERA1N=/path/to/palera1n" >&2; exit 1; }
 mkdir -p "$SNAP_DIR"
@@ -87,9 +96,14 @@ if ! has_apple_pid 1227; then
   echo "Timed out waiting for DFU." >&2
   exit 2
 fi
-echo "DFU detected; running palera1n (timeout ${PALERA1N_TIMEOUT}s)..."
+echo "DFU detected; running palera1n (timeout ${PALERA1N_TIMEOUT}s, telnetd=${PALERA1N_TELNETD})..."
+PALERA1N_ARGS=(-f)
+if [ "$PALERA1N_TELNETD" = "1" ]; then
+  PALERA1N_ARGS+=(-T)
+fi
+PALERA1N_ARGS+=(-v)
 set +e
-timeout --kill-after=5s "${PALERA1N_TIMEOUT}s" sudo "$PALERA1N" -f -v
+timeout --kill-after=5s "${PALERA1N_TIMEOUT}s" "${SUDO_CMD[@]}" "$PALERA1N" "${PALERA1N_ARGS[@]}"
 PALERA1N_RC=$?
 set -e
 if [ "$PALERA1N_RC" -ne 0 ]; then
@@ -121,8 +135,8 @@ fi
 PATCH_DIR="$(mktemp -d /tmp/t2-cdc-ncm.XXXXXX)"
 PATCHED_KO="$PATCH_DIR/cdc_ncm_patched.ko"
 "$PYTHON" "$HERE/patch-cdc-ncm.py" --module "$MODPATH" --out "$PATCHED_KO"
-sudo rmmod cdc_mbim cdc_wdm cdc_ncm 2>/dev/null || true
-sudo insmod "$PATCHED_KO"
+"${SUDO_CMD[@]}" rmmod cdc_mbim cdc_wdm cdc_ncm 2>/dev/null || true
+"${SUDO_CMD[@]}" insmod "$PATCHED_KO"
 sleep 1
 
 echo "Waiting for T2 NCM interface..."
@@ -149,11 +163,56 @@ echo "T2 address: ${T2_ADDR}%${IFACE} (SSH port 44; password: alpine)"
 
 rm -f "$SOCK"
 DEST="${T2_ADDR}%${IFACE}"
-SSH_OPTS=(-6 -p 44 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null -o ControlMaster=yes -o ControlPersist=600 -S "$SOCK")
-echo "Opening master SSH (enter alpine at the password prompt)..."
+SSH_OPTS=(-6 -p 44 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no -o ConnectTimeout=5 -o ControlMaster=yes -o ControlPersist=600 -S "$SOCK")
+
+port_open() {
+  "$PYTHON" - "$T2_ADDR" "$IFACE" "$1" <<'PYPROBE'
+import socket, sys
+addr, iface, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+s.settimeout(1.0)
+try:
+    s.connect((addr, port, 0, socket.if_nametoindex(iface)))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PYPROBE
+}
+
+if ! port_open 44; then
+  if [ "$PALERA1N_TELNETD" != "1" ]; then
+    echo "SSH port 44 is unavailable and PALERA1N_TELNETD is disabled." >&2
+    echo "Re-run with PALERA1N_TELNETD=1 (-T) or restore built-in dropbear." >&2
+    exit 1
+  fi
+  echo "SSH port 44 unavailable; bootstrapping the persistent dropbear payload via telnet port 46..."
+  "$PYTHON" "$HERE/t2-telnet-exec.py" --addr "$T2_ADDR" --iface "$IFACE" --port 46 --timeout 10 <<'EOS'
+if [ -x /private/var/g6-persist/dropbear ]; then
+  /cores/binpack/bin/launchctl load /private/var/g6-persist/com.g6.dropbear.plist 2>/dev/null || true
+  sleep 1
+fi
+EOS
+  for _ in $(seq 1 20); do
+    port_open 44 && break
+    sleep 1
+  done
+  if ! port_open 44; then
+    echo "Telnet bootstrap did not bring up SSH port 44." >&2
+    exit 1
+  fi
+fi
+
+echo "Opening master SSH (enter alpine at the password prompt, or set SSH_ASKPASS)..."
 ssh "${SSH_OPTS[@]}" "root@$DEST" 'echo T2_OK; uname -a'
 
 ssh_t2() { ssh -6 -p 44 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null -S "$SOCK" "root@$DEST" "$@"; }
+
+if [ "$PALERA1N_TELNETD" = "1" ]; then
+  # Close the unauthenticated telnetd once SSH is up. Do not use -w; it would
+  # write a persistent disabled override into /private/var.
+  ssh_t2 '/cores/binpack/bin/launchctl bootout system/telnetd 2>/dev/null || true'
+fi
 
 ssh_t2 'cat > /private/var/root/t2-root-probe.sh && chmod 755 /private/var/root/t2-root-probe.sh' < "$HERE/t2-root-probe.sh"
 ssh_t2 'cat > /private/var/root/t2-set-boot-policy.sh && chmod 755 /private/var/root/t2-set-boot-policy.sh' < "$HERE/t2-set-boot-policy.sh"

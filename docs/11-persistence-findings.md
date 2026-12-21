@@ -82,3 +82,27 @@ shell after Telnet option negotiation. This was used to:
   `scripts/t2-next-session.sh` automates the DFU/root/SSH/Cdc-NCM path). If
   built-in SSH is ever missing again, add `-T` and use port 46.
 - `/private/var/g6-persist` payload and its plist survive; reuse them.
+
+## Unattended re-root lean (2026-12-21)
+
+Decision: automate the semi-tethered re-root rather than touch the sealed
+snapshot/secure-boot measurements. Modifying the sealed root snapshot or
+root_hash is the rejected alternative: it cannot be verified safely without
+normal-boot tests and can put the T2 back at the "no recovery path" state.
+
+Changes made for the unattended path:
+
+- `scripts/t2-next-session.sh` now runs palera1n with `-T` by default
+  (`PALERA1N_TELNETD=1`), detects whether SSH port 44 is listening, and if not
+  uses the new `scripts/t2-telnet-exec.py` helper over port 46 to load
+  `/private/var/g6-persist/com.g6.dropbear.plist` from the persistent payload.
+- Once SSH is open, the script closes telnetd with
+  `launchctl bootout system/telnetd` (never `unload -w`, which caused the
+  persistent disabled override).
+- `SUDO_ASKPASS` and `SSH_ASKPASS` are honoured so the whole re-root can run
+  unattended from a DFU watcher; `PALERA1N_TIMEOUT` default is now 180 s.
+
+Verified on 2026-12-21 against the live root: `t2-telnet-exec.py` negotiated the
+telnet options and executed commands on port 46; `launchctl bootout system/telnetd`
+closed port 46 without touching `/private/var/db/com.apple.xpc.launchd/disabled.plist`;
+`bash -n` and `py_compile` pass.

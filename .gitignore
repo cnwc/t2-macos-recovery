@@ -3,3 +3,5 @@ __pycache__/
 recovery-local/
 *.log
 .DS_Store
+
+t2-snapshots/
