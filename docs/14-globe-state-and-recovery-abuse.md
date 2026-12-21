@@ -60,3 +60,14 @@ Cleanup after the test: local recovery server and SSH tunnel stopped, router DNS
 - Mac screen: globe / network picker.
 - Mac NVRAM: `efi-boot-next` and `efi-boot-device` still point at the USB partition UUID XML; `AppleSecureBootPolicy=%00`, `AppleSecureBootUefiPolicy=%02`, `StartupManagerPolicy=%03`.
 - Unsigned fake-image test has been run and rejected (see below); local server/tunnel stopped and router DNS overrides removed.
+
+## Key-leak search (2026-12-22)
+
+Searched English and Russian web results plus GitHub code/repo search for a leaked Apple recovery/BaseSystem chunklist signing key or Apple Secure Boot private key. No credible leak was found:
+
+- Apple's Platform Security Guide states that UEFI firmware verifies the signature of the BaseSystem chunklist before loading it; only Apple's public key is in firmware.
+- "Apple Secure Boot private key leak" hits are mostly the 2024 GoFetch side-channel (M-series memory-encryption keys, not an offline Apple signing key and not this T2/Intel Mac), the 2018 iBoot source leak (source code, not signing keys), or Microsoft Secure Boot key leaks (different vendor).
+- GitHub hits for `BaseSystem.chunklist`/`CNKL` are chunklist format readers/verifiers and macrecovery download scripts (`t8012/cnklverify`, `MCJack123` CNKL gist, `macrecovery.py` checks the chunklist digital signature); none contain an Apple private key.
+- Russian searches likewise returned no report of an Apple recovery/BootROM signing-key leak.
+
+Conclusion: no known offline leak of the Apple key that could re-sign a modified chunklist; the simple signature-reuse path is not viable.
