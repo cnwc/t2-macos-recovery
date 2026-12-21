@@ -118,9 +118,11 @@ if [ -z "$MODPATH" ]; then
   echo "Cannot locate cdc_ncm module (modinfo failed)." >&2
   exit 1
 fi
-"$PYTHON" "$HERE/patch-cdc-ncm.py" --module "$MODPATH" --out /tmp/cdc_ncm_patched.ko
+PATCH_DIR="$(mktemp -d /tmp/t2-cdc-ncm.XXXXXX)"
+PATCHED_KO="$PATCH_DIR/cdc_ncm_patched.ko"
+"$PYTHON" "$HERE/patch-cdc-ncm.py" --module "$MODPATH" --out "$PATCHED_KO"
 sudo rmmod cdc_mbim cdc_wdm cdc_ncm 2>/dev/null || true
-sudo insmod /tmp/cdc_ncm_patched.ko
+sudo insmod "$PATCHED_KO"
 sleep 1
 
 echo "Waiting for T2 NCM interface..."

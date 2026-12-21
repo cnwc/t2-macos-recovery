@@ -138,6 +138,24 @@ holding T, then inspect the variable after a cold boot via a fresh palera1n root
 Reusable T2-side script: `scripts/t2-tdm-trigger.sh [read|set|clear]`. It backs up the NVRAM
 snapshot, writes/syncs the variable, and verifies with `nvram -m -x` and `MacEFIUtil -v`.
 
+### Cold-boot / T-key result (2026-12-21 ~17:45–17:47)
+
+Neither the plain cold power-on (testing the persisted `enter-tdm-mode`) nor holding **T** produced
+`05ac:1800`. The PC-side watcher recorded both reboots re-enumerating only as `05ac:8600` Apple T2
+Controller at 480 Mbit/s; no UTDM device appeared. This means either:
+
+- startup key handling/TDM is not reaching the Intel UEFI boot path on this broken install (Option,
+  Command-R and T have all been ignored across attempts), or
+- `enter-tdm-mode` was not consumed under the GUID/namespace we wrote (or requires a different
+  `MacEFIUtil -w` host-write / T2-own NVRAM path), or
+- UTDM requires a USB3-capable cable/port and the current cable/port is USB2 (480 Mbit/s); the
+  USB3-only UTDM warning is significant.
+
+Next: re-enter DFU and use `scripts/t2-tdm-investigate.sh` (read-only) to check whether
+`enter-tdm-mode` persisted, which GUID/namespace/firmware component read it, what the T2 own NVRAM
+contains, and MacEFIManager statistics after a cold boot. Also try writing the variable via
+`MacEFIUtil -w` and bare T2 `nvram`, and try TDM with a confirmed USB3 cable/drive if available.
+
 ## What "Internet Recovery has no wired option" means
 
 The Recovery network picker only lists interfaces the firmware recognizes. USB-C Ethernet adapters
