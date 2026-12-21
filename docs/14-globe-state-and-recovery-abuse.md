@@ -38,9 +38,25 @@ Date: 2026-12-21 ~23:20–23:50. MacBook Air 2020 (`MacBookAir9,1`, A2179, T2 `i
 3. **`MacEFIUtil -i` / `allowX86ToBootEv`:** `-i` is blocked by a second x86-state guard ("The x86 is not in shutdown or below. The operation '%c' is not permitted."). The earlier patch bypassed the `-m`/`-q` guard only. Patching this guard could allow `-i` to run eSPI init and `allowX86ToBootEv()`, an untested T2-side boot lever.
 4. No known direct root/shell abuse of the globe itself; parser exploitation in SlingShot firmware would be research-grade.
 
+## Test result — unsigned fake recovery image (2026-12-22 00:03)
+
+With the router redirecting both Apple recovery domains to the PC and the Mac connected to `timonpro`, the globe immediately showed `-3002F`.
+
+The local server log showed the Mac repeatedly doing, roughly once per second for at least 13 seconds:
+
+1. `GET /` on `osrecovery.apple.com`
+2. `POST /InstallationPayload/RecoveryImage`
+3. `GET .../RecoveryImage/BaseSystem.chunklist` (the 328-byte fake unsigned CNKL)
+
+It **never** requested `BaseSystem.dmg` (the 64 KiB fake image). The chunklist response was rejected on every loop, triggering `-3002F` and retries.
+
+Conclusion: the pre-boot Internet Recovery downloader does **not** accept a modified/unsigned chunklist, even with `AppleSecureBootPolicy=%00`. Either the Apple signature block or the chunklist verification metadata is enforced by the pre-boot downloader independently of that NVRAM policy. The simple custom-RecoveryOS-via-fake-image path is closed. (The fake chunklist was crafted from the observed `CNKL` format with a copied invalid 256-byte trailer; a genuinely signed original pair was accepted earlier, so the rejection is consistent with signature enforcement.)
+
+Cleanup after the test: local recovery server and SSH tunnel stopped, router DNS overrides removed, dnsmasq reloaded so Apple domains resolve normally again.
+
 ## Current state at end of this chunk
 
 - T2 root SSH on port 44 remains live over NCM (`enp4s0u1i1`, `fe80::cc6b:8cff:fea1:5559`).
 - Mac screen: globe / network picker.
 - Mac NVRAM: `efi-boot-next` and `efi-boot-device` still point at the USB partition UUID XML; `AppleSecureBootPolicy=%00`, `AppleSecureBootUefiPolicy=%02`, `StartupManagerPolicy=%03`.
-- Next experiment: unsigned/modified local recovery image test while the globe is connected to `timonpro`.
+- Unsigned fake-image test has been run and rejected (see below); local server/tunnel stopped and router DNS overrides removed.
