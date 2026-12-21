@@ -156,6 +156,22 @@ Next: re-enter DFU and use `scripts/t2-tdm-investigate.sh` (read-only) to check 
 contains, and MacEFIManager statistics after a cold boot. Also try writing the variable via
 `MacEFIUtil -w` and bare T2 `nvram`, and try TDM with a confirmed USB3 cable/drive if available.
 
+### Port/cable finding (2026-12-21 ~17:52)
+
+- **Mac side:** MacBook Air 2020 (A2179) has **two identical Thunderbolt 3 / USB-C ports**, both
+  supporting USB 3.1 Gen 2 (up to 10 Gb/s), DisplayPort and Thunderbolt 3. There is not a separate
+  USB2-only port on the Mac.
+- **PC side:** the Mac has been on PC USB bus 3, whose root hub `usb3` is **480 Mbit/s (USB2)**.
+  The PC has USB3 (10 Gbit/s) root hubs on buses 2, 4 and 6. Use a physical USB3 port on the PC
+  (usually USB-SS/blue or rear I/O) and a USB3/Thunderbolt-capable USB-C cable. A USB-C charge
+  cable may be USB2-only.
+- **New device while testing T:** from 17:51:52 the Mac enumerates as `05ac:7302`, product
+  **Macintosh**, class `0x11` (USB Billboard), low speed 1.5 Mbit/s, no endpoints — instead of the
+  previous `05ac:8600` T2 Controller. This is **not** the UTDM disk interface (`05ac:1800`, class
+  `dc:02:01`). It may be a TDM/alternate-mode side channel exposed because the current path is
+  USB2-only; the real UTDM device may require the USB3 SuperSpeed connection. Try the same TDM
+  boot on a PC USB3 port (and USB3 cable) and watch for `05ac:1800`.
+
 ## What "Internet Recovery has no wired option" means
 
 The Recovery network picker only lists interfaces the firmware recognizes. USB-C Ethernet adapters

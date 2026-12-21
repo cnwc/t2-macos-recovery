@@ -72,6 +72,7 @@ list_apple() {
       1281) label="recovery mode" ;;
       8600) label="T2 Controller / NCM" ;;
       1800) label="Target Disk Mode (Apple UTDM)" ;;
+      7302) label="Macintosh Billboard (TDM USB2/alt-mode side channel; UTDM expects 1800 on USB3)" ;;
       4141) label="PongoOS USB device" ;;
       *) label="Apple USB" ;;
     esac
