@@ -71,3 +71,14 @@ Searched English and Russian web results plus GitHub code/repo search for a leak
 - Russian searches likewise returned no report of an Apple recovery/BootROM signing-key leak.
 
 Conclusion: no known offline leak of the Apple key that could re-sign a modified chunklist; the simple signature-reuse path is not viable.
+
+## USB boot-target tests (2026-12-22)
+
+After re-rooting via DFU, the explicit `efi-boot-device` boot-target path was tested with the USB installer physically present:
+
+- Partition-UUID XML target (no `BLLastBSDName`): reboot fell back to SlingShot globe.
+- Volume-UUID XML target (`263E2C9A-B47D-33D6-BE5C-C074DF5C9788`): reboot fell back to globe.
+- Exact Apple `bless`-style XML (`BLLastBSDName=disk2s2`, partition UUID `0A043F54-E3A1-4124-ABB4-F5272F0DE328`, `\System\Library\CoreServices\boot.efi`), with `efi-boot-next`/`efi-boot-next-data` deleted: reboot fell back to globe.
+- Same Apple-format XML plus `AppleSecureBootUefiPolicy=%00`: reboot still fell back to globe.
+
+Conclusion: Intel SlingShot firmware did not honor the XML `efi-boot-device` target (or the USB installer was not visible on the Intel side). Next candidates: binary `efi-boot-device-data` (requires USB GPT start/size and controller path), or patching the second `MacEFIUtil` guard and testing `MacEFIUtil -i` / `allowX86ToBootEv()`. Physical check also required: USB stick power LED/adapter orientation and whether a genuine USB-C-to-USB-A adapter is in use.
