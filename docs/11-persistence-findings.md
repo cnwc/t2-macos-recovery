@@ -106,3 +106,27 @@ Verified on 2026-12-21 against the live root: `t2-telnet-exec.py` negotiated the
 telnet options and executed commands on port 46; `launchctl bootout system/telnetd`
 closed port 46 without touching `/private/var/db/com.apple.xpc.launchd/disabled.plist`;
 `bash -n` and `py_compile` pass.
+
+## Normal-boot launchd hook audit (2026-12-21, negative)
+
+To check for a persistent path that does not require touching the sealed root
+snapshot, all 97 built-in `/System/Library/LaunchDaemons` property lists were
+pulled from the rooted T2 and parsed on the host:
+
+- no job has `WatchPaths`, `QueueDirectories`, or `StartOnMount`;
+- no `ProgramArguments` targets a writable `/private/var` path;
+- the only `/private/var` references are the `com.apple.remoted` malloc-log
+  directory, `com.apple.logd`'s `/var/run/syslog` socket, and a non-executable
+  reference in `com.apple.corespeechd`;
+- `com.apple.mobile.softwareupdated` and `com.apple.bridgeOSUpdated` run as
+  `mobile` against signed framework paths, not from user-writable config;
+- `atrun`/`cron` are not present in the BridgeOS image; `/private/var/at/jobs`
+  exists but nothing consumes it.
+
+So `/private/var` alone does not give a normal-boot root execution hook. The
+current rootfs snapshot + secure-boot root hash remain the only route to a
+truly boot-persistent launchd job, and that remains the rejected path.
+
+A local backup of the persistent payload was saved to
+`/home/cnw/g6/backups/t2-payload/g6-persist/` (outside the repo; proprietary
+BridgeOS helpers are not committed).
