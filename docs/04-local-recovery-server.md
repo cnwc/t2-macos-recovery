@@ -70,3 +70,10 @@ Decision: stop trying to boot the offline USB stick; use genuine Internet Recove
 - Retry hardening: `local-recovery-server.py` now mirrors the reference project's response behavior: no `Content-Length` on multipart responses, leading CRLF before each boundary, 64 KiB paced writes, 4.5 MB/s rate cap (`RECOVERY_SPEED_MBPS`), Cache-Control no-cache, and explicit flush. Restarted at 21:27:55; chunklist and multipart range tests pass locally and through the router tunnel.
 - Retry flow: reboot the Mac, enter Internet Recovery (`Option+Command+R`), connect `timonpro`; the old stalled TCP connection clears on reboot and server/tunnel/DNS remain ready.
 
+### Recovery image/tools: can we read, verify, or modify them?
+
+- Verified the cached 888,615,275-byte pair fully offline: `verify_chunklist` confirms the Apple RSA signature, all 85 chunks match the image, total size is exact, and a direct Apple fetch of product `093-10615` matched the chunklist bytes and first 1 MiB. The recovery payload is genuine and not corrupt.
+- `-2003F` is raised during the pre-boot Internet Recovery download/network stage, before the BaseSystem recovery tools are loaded. The corrupt-tools theory is therefore unlikely; the issue is the downloader/Wi-Fi stall-timeout.
+- Modifying `BaseSystem.dmg`/`BaseSystem.chunklist` on the server is possible on disk but normal Recovery verifies the Apple-signed chunklist and rejects modified content. Patching that verification or MacEFI/firmware would require a SecureROM/T2 custom flow (research-grade, not a quick fix).
+- Fallback lever if the paced 888 MB retry stalls again: spoof `osrecovery.apple.com` locally and serve the already-signed 653,691,436-byte `BaseSystem` pair (63 chunks, 25% smaller) so the transfer finishes sooner; `local-recovery-server.py` already supports serving a different pair via its symlinks.
+
