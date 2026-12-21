@@ -1,0 +1,106 @@
+# 09 — Target Disk Mode over USB-C (T2) and revised priorities
+
+Status: preparing/experimenting. No disk writes attempted yet.
+
+## Why Target Disk Mode (TDM) is worth testing
+
+TDM is an Apple firmware boot mode, but it is not limited to Apple's recovery workflow: for us it is
+a way to expose the Mac's internal NVMe SSD to the Linux PC without booting macOS or external media.
+If the internal SSD appears, we can partition/format it from the PC and write the offline macOS 12
+installer we already built (or a smaller bootstrap/installer volume) onto the internal disk. That
+bypasses the startup-manager/external-media path entirely, because the internal disk is the normal
+boot target. This is independent of `StartupManagerPolicy`.
+
+## Hardware/protocol facts
+
+- Apple USB Target Disk Mode is **not** standard USB mass storage. A Mac in TDM enumerates as:
+  - vendor `05ac`, product `1800`,
+  - USB class `0xdc` (Diagnostic), subclass `0x02` (Target Disk Mode), protocol `0x01`,
+  - a USB BOT/SCSI transport with Apple-specific SCSI LUNs (control, AppleKeyStore,
+    effaceable storage, and the disk LUN).
+- Linux's normal `usb-storage` driver does not bind this class/vendor combination. There is an
+  old experimental out-of-tree driver: `rickmark/apple_utdm` (`apple_usb_tdm.c`). It is not in the
+  running kernel (`modinfo apple_utdm` → not found); the PC also has no Thunderbolt controller, so
+  the Thunderbolt-only `targetdm` driver is not usable here.
+- Per the protocol write-up, USB UTDM requires a **USB 3.0-capable connection** (all USB3 pins and
+  a USB3 controller); it does not work over USB 1.x/2.0 cables/controllers. A USB-C charging cable
+  may be USB2-only. The current T2 NCM connection enumerates at 480 Mbit/s (`speed=480`, USB 2.10),
+  so that reading alone does not prove the cable is USB3 — the T2 controller interface may itself
+  be high-speed. Test TDM with a known USB3/Thunderbolt USB-C cable in a USB3 port.
+- Apple's boot-mode table: start the Mac with the **T** key held down for Target Disk Mode. If TDM
+  fails to appear, check the screen, cable, port, and try again; the T2 may also require the
+  security policy to allow it (our `AppleSecureBootPolicy=%00`, `StartupManagerPolicy=%03` are
+  already written, though whether the Intel boot path picks them up is unproven).
+
+## Current USB state mismatch (2026-12-21 evening)
+
+The Mac is **not** in `05ac:1227` DFU right now. The PC sees:
+
+- `05ac:8600` Apple T2 Controller, NCM interface responds to IPv6 ping at
+  `fe80::cc6b:8cff:fea1:5559%enp4s0u1i1`,
+- but SSH port 44 is **connection refused** (no palera1n root shell active).
+
+At 17:28:52 the PC briefly saw `05ac:1227` DFU, then at 17:29:00 it re-enumerated as `8600`.
+So either the Mac left DFU into bridgeOS/normal state, or a palera1n run did not leave the root
+SSH listener up. For TDM, no DFU/root is required — force off and boot with **T**.
+
+## Immediate test
+
+Run the host probe before starting the Mac:
+
+```bash
+cd /home/cnw/project/t2-macos-recovery
+./scripts/t2-target-disk-probe.sh
+```
+
+Then on the Mac:
+
+1. Force off: hold Power ~10 s, wait 5 s.
+2. Connect the USB-C data cable to the PC (prefer a USB3/Thunderbolt-capable cable and USB3 port).
+3. Press Power, immediately hold **T**, and keep holding until the Target Disk Mode icon/screen
+   appears (or for ~10–15 s).
+4. Watch the probe output on the PC.
+
+Expected success signature:
+
+- `05ac:1800` with class `dc:02:01`, ideally USB speed `5000` (or higher).
+- Current failure signatures:
+  - no Apple USB device → cable/port/key-combo/physical issue;
+  - `05ac:8600`/`1227`/`4141` or normal boot PID → Mac did not enter TDM;
+  - `05ac:1800` but no `/dev/sd*` block device → TDM reached; Linux driver needed.
+
+## Driver path (after `05ac:1800` is confirmed)
+
+- `rickmark/apple_utdm` is old and incomplete (probe1/probe2 handling, old kernel APIs; source has
+  `#include <usb.h>` and stale signatures). It will need porting to the NixOS 7.3.5-zen kernel.
+- The kernel does export `usb_stor_probe1` / `usb_stor_probe2` in `Module.symvers`; headers/dev
+  output are available locally at `/nix/store/2gc5rgjis8dnld1nj6s6mvnnvb0fjgf5-linux-zen-7.3.5-dev`.
+- A possible faster path: write a small USB BOT/SCSI client in userspace or adapt the old module to
+  register a SCSI host; do not assume the old repo builds or works as-is.
+- Once exposed, verify partition table/SSD state read-only before any write.
+
+## Revised priority list
+
+1. **Test TDM over USB-C now** (fast physical test, no boot-policy changes). If the disk appears,
+   write the offline installer to the internal SSD from the PC and boot internally. This is the
+   most direct route and does not depend on Internet Recovery or Wi-Fi throughput.
+2. **Exploit-first boot experiments (parallel, not limited to Apple's intended restore):**
+   - DFU/USB-C `idevicerestore` only restores BridgeOS — that is the limit of the standard tool,
+     not of checkm8/palera1n/PongoOS root.
+   - With palera1n T2 root, inspect/patch `MacEFIUtil` and its host NVRAM interface to force
+     `efi-boot-device`/next boot; investigate PongoOS payload/custom UEFI boot options (OpenCore/patched
+     MacEFIUtil) as a research track.
+   - The T2 itself sees internal disks (`/dev/disk0..3` earlier); exploit code may be able to set
+     boot state or expose/select internal boot from the T2 side without the startup manager.
+3. **Local recovery cache + RecoveryOS** remains a fallback, but no longer first: the Mac's
+   Internet Recovery picker exposes only Wi-Fi (no wired option without a compatible USB-C Ethernet
+   adapter), and the downloader is slow. If used, redirect only `oscdn.apple.com` to the direct PC
+   server, keep `osrecovery.apple.com` real, and use range/multipart serving; once RecoveryOS loads,
+   use Terminal/Disk Utility to inspect/bless the USB installer rather than re-downloading macOS.
+
+## What "Internet Recovery has no wired option" means
+
+The Recovery network picker only lists interfaces the firmware recognizes. USB-C Ethernet adapters
+vary in recovery-mode support; without one, the picker will offer Wi-Fi only. The PC cannot become a
+Mac recovery USB-Ethernet adapter by plugging a cable. TDM is a direct Mac↔PC path and does not need
+a network at all.
