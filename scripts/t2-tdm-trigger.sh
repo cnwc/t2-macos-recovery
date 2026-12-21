@@ -1,29 +1,34 @@
 #!/usr/bin/env bash
-# Run ON THE T2 over the palera1n root SSH (port 44) to set/read the Apple
-# NVRAM boolean `enter-tdm-mode` (Apple NVRAM GUID 7C436110-...).
+# Run ON THE T2 over the palera1n root SSH (port 44) to set/read the T2's own
+# NVRAM boolean `enter-tdm-mode`.
 #
-# Found in Apple NVRAM data as: enter-tdm-mode — "Enter USB Target Disk Mode",
-# type boolean, macOS/Intel. It is read by the T2/Mac boot path (ioreg NVRAM
-# stats showed 02:enter-tdm-mode with Read=1).
+# Important: the T2 boot-time ioreg NVRAM stats key `02:enter-tdm-mode` comes
+# from the T2's own NVRAM (bare `nvram`), not the Mac NVRAM store written with
+# `nvram -m`. The Mac-store write (`nvram -m "...:enter-tdm-mode=%01"`) showed
+# up in MacEFIManager Data=<01> but the T2 own store still had Present=No.
+# Writing the T2 own boolean with `enter-tdm-mode=true` is accepted and shows
+# up as <true/>.
 #
 # Usage: sh t2-tdm-trigger.sh [read|set|clear]
-#   read  - read current value (default)
-#   set   - backup snapshot, write %01, sync, verify via nvram + MacEFIUtil
-#   clear - remove the variable (via MacEFIUtil -d) and sync
+#   read  - read both T2-own and Mac-store values (default)
+#   set   - backup T2-own NVRAM XML, set T2-own enter-tdm-mode=true, sync
+#   clear - delete the T2-own variable and sync
 set -eu
 
 MODE="${1:-read}"
+NVRAM="${NVRAM:-/usr/sbin/nvram}"
 GUID="7c436110-ab2a-4bbb-a880-fe41995c9f82"
-VAR="${GUID}:enter-tdm-mode"
-NVRAM=/usr/bin/nvram
+MSTORE_VAR="${GUID}:enter-tdm-mode"
 MACE=/usr/bin/MacEFIUtil
 
 read_val() {
-  echo "--- nvram -m -x $VAR"
-  "$NVRAM" -m -x "$VAR" 2>&1 || true
-  echo "--- MacEFIUtil -v $VAR"
+  echo "--- T2 own nvram enter-tdm-mode"
+  "$NVRAM" -x enter-tdm-mode 2>&1 || true
+  echo "--- Mac store nvram -m -x $MSTORE_VAR"
+  "$NVRAM" -m -x "$MSTORE_VAR" 2>&1 || true
   if [ -x "$MACE" ]; then
-    "$MACE" -v "$VAR" 2>&1 || true
+    echo "--- MacEFIUtil -v $MSTORE_VAR"
+    "$MACE" -v "$MSTORE_VAR" 2>&1 || true
   fi
 }
 
@@ -32,22 +37,17 @@ case "$MODE" in
     read_val
     ;;
   set)
-    echo "=== backing up NVRAM snapshot first"
-    cp -p /private/var/db/NVRAM_NEW.snapshot "/private/var/db/NVRAM_NEW.snapshot.pre-tdm.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
-    echo "=== before"
-    read_val
-    "$NVRAM" -m "$VAR=%01"
-    "$NVRAM" -m -s "$VAR=%01"
-    sleep 1
+    echo "=== backing up T2 own NVRAM XML to /private/var/root/nvram-t2-before-tdm.plist"
+    "$NVRAM" -x -p > /private/var/root/nvram-t2-before-tdm.plist 2>&1 || true
+    "$NVRAM" enter-tdm-mode=true
+    "$NVRAM" -s enter-tdm-mode=true
     echo "=== after"
     read_val
     ;;
   clear)
-    echo "=== clearing $VAR"
-    if [ -x "$MACE" ]; then
-      "$MACE" -d "$VAR" 2>&1 || true
-    fi
-    # Fallback: nvram delete is not portable; MacEFIUtil -d is the documented path.
+    echo "=== clearing T2 own enter-tdm-mode (bare name)"
+    "$NVRAM" -d enter-tdm-mode
+    "$NVRAM" -s
     read_val
     ;;
   *)

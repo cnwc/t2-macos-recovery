@@ -178,3 +178,42 @@ The Recovery network picker only lists interfaces the firmware recognizes. USB-C
 vary in recovery-mode support; without one, the picker will offer Wi-Fi only. The PC cannot become a
 Mac recovery USB-Ethernet adapter by plugging a cable. TDM is a direct Mac↔PC path and does not need
 a network at all.
+
+## T2-own NVRAM namespace finding (2026-12-21 late)
+
+On the current palera1n root boot, `/usr/sbin/nvram` exists (not
+`/usr/bin/nvram`; the earlier investigate script had the wrong hardcoded path
+and failed silently). Re-reading the two NVRAM stores exposed the mistake in
+the `enter-tdm-mode` test:
+
+- **Bare `nvram` reads T2's own NVRAM.** It contains `auto-boot=true`,
+  `bootdelay=0`, `boot-breadcrumbs`, `boot-args` (empty), battery health and
+  panic telemetry.
+- **`nvram -m` reads/writes the Mac NVRAM store** used by the host EFI side.
+  It held our earlier `7c436110-...:enter-tdm-mode=%01`, and `MacEFIManager`
+  showed the variable with `Data=<01>`.
+- The boot-time ioreg NVRAM statistics (`02:enter-tdm-mode`) match the
+  **T2-own** store: it showed `{"Present"=No,"Read"=1}` even while the Mac store
+  held `%01`. Those stats come from the T2's NVRAM namespace, not the Mac store.
+- T2-own `enter-tdm-mode` was absent. Trying binary writes failed: `nvram -b`
+  (1-byte `0x01`) and `enter-tdm-mode=01` both returned `invalid argument`;
+  `enter-tdm-mode=true` succeeds and is stored as the boolean `<true/>`:
+
+```sh
+/usr/sbin/nvram enter-tdm-mode=true
+/usr/sbin/nvram -s enter-tdm-mode=true
+/usr/sbin/nvram -x enter-tdm-mode
+# <key>enter-tdm-mode</key> <true/>
+```
+
+The T2-own NVRAM was backed up first to
+`/private/var/root/nvram-t2-before-tdm.plist`. `t2-tdm-trigger.sh` was
+corrected to read/write the T2-own boolean and to use `/usr/sbin/nvram`;
+`t2-tdm-investigate.sh` also points at `/usr/sbin/nvram`.
+
+This is now the most likely reason the earlier cold boot / T-key test did not
+enter TDM: we had set the value only in the Mac NVRAM store. `enter-tdm-mode`
+is currently `true` in the T2-own store, synced, with no reboot attempted in
+this session. Next: a normal power-on should be checked on the PC for
+`05ac:1800` UTDM; if it still does not appear, inspect `02:enter-tdm-mode`
+stats after that boot to see whether T2 read it as present.

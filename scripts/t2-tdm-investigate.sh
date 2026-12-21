@@ -13,15 +13,15 @@ uname -a
 uptime 2>&1 || true
 
 echo "=== T2 own nvram (bare, no -m)"
-/usr/bin/nvram enter-tdm-mode 2>&1 || true
-/usr/bin/nvram -p 2>/dev/null | grep -iE 'tdm|target|boot-args|auto-boot' | head -30 || true
+/usr/sbin/nvram enter-tdm-mode 2>&1 || true
+/usr/sbin/nvram -p 2>/dev/null | grep -iE 'tdm|target|boot-args|auto-boot' | head -30 || true
 
 echo "=== Mac NVRAM store via nvram -m"
 for name in "$G_NVRAM:enter-tdm-mode" "$G_SYS:enter-tdm-mode" \
             "$G_START:StartupManagerPolicy" "$G_SEC:AppleSecureBootPolicy" \
             "$G_NVRAM:efi-boot-device" "$G_NVRAM:efi-boot-device-data"; do
   echo "--- $name"
-  /usr/bin/nvram -m -x "$name" 2>&1 || true
+  /usr/sbin/nvram -m -x "$name" 2>&1 || true
 done
 
 echo "=== MacEFIUtil -v"
@@ -42,6 +42,6 @@ ls /usr/libexec 2>/dev/null | grep -iE 'tdm|target|disk|efi|boot|mac' | head -80
 ls /usr/bin 2>/dev/null | grep -iE 'tdm|target|disk|efi|boot|mac|nvram' | head -80 || true
 
 echo "=== Mac NVRAM variable names containing tdm/target (if nvram -m -p works)"
-/usr/bin/nvram -m -p 2>/dev/null | grep -iE 'tdm|target|disk|boot-device|StartupManager|SecureBoot' | head -80 || true
+/usr/sbin/nvram -m -p 2>/dev/null | grep -iE 'tdm|target|disk|boot-device|StartupManager|SecureBoot' | head -80 || true
 
 echo "=== done"
