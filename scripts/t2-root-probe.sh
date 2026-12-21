@@ -47,10 +47,27 @@ show_policy() {
   for v in \
     "$G_SEC:AppleSecureBootPolicy" \
     "$G_SEC:AppleSecureBootUefiPolicy" \
-    "$G_START:StartupManagerPolicy"; do
+    "$G_START:StartupManagerPolicy" \
+    "7c436110-ab2a-4bbb-a880-fe41995c9f82:efi-boot-device" \
+    "7c436110-ab2a-4bbb-a880-fe41995c9f82:efi-boot-device-data" \
+    "7c436110-ab2a-4bbb-a880-fe41995c9f82:efi-boot-next" \
+    "4d1ede05-38c7-4a6a-9cc6-4bcca8b38c14:recovery-boot-mode"; do
     echo "--- $v"
     nvram -m -x "$v" 2>&1 || true
   done
+  echo "=== MacEFIManager policy properties ==="
+  ioreg -p IOService -r -c MacEFIManager -l -w0 2>/dev/null | grep -E 'AppleSecureBootPolicy =|RecoveryPolicy' || true
+}
+
+probe_usb() {
+  echo "=== T2 view of disks / USB storage ==="
+  if command -v diskutil >/dev/null 2>&1; then
+    diskutil list 2>&1 || true
+  else
+    ls -l /dev/disk* 2>/dev/null || true
+  fi
+  echo "--- ioreg USB/storage matches ---"
+  ioreg -l -w0 2>/dev/null | grep -iE 'USB (Product|Vendor|Serial)|Mass Storage|BSD Name|SanDisk|External|IOUSBHostDevice' | head -100 || true
 }
 
 set_policy() {
@@ -88,6 +105,7 @@ case "$MODE" in
     uname -a
     backup_snapshot
     probe_mace
+    probe_usb
     show_policy
     ;;
   apply)

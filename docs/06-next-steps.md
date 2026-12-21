@@ -39,9 +39,11 @@ Then, once satisfied with `probe`, run `./scripts/t2-next-session.sh apply`, reb
 
 The remote script modes are:
 
-- `probe`: backs up `NVRAM_NEW.snapshot`, locates `MacEFIUtil` and prints its help/strings, and shows policy values.
+- `probe`: backs up `NVRAM_NEW.snapshot`, locates `MacEFIUtil` and prints its help/strings, lists the T2's view of disks/USB storage, shows `efi-boot-device*` variables, and shows policy values.
 - `apply`: sets the documented pair (`AppleSecureBootPolicy=%00`, `StartupManagerPolicy=%03`) and resets the inferred `AppleSecureBootUefiPolicy` to `%02`.
 - `regen`: backs up the snapshot, deletes it, runs `MacEFIUtil -r`, reapplies the pair, saves the post-regen snapshot, and restores the backup if the tool fails.
+
+If `probe` shows no USB mass-storage device at all from the T2 side, treat it as an adapter/stick visibility problem before changing NVRAM further.
 
 Manual equivalent:
 
