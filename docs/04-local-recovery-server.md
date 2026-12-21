@@ -77,3 +77,9 @@ Decision: stop trying to boot the offline USB stick; use genuine Internet Recove
 - Modifying `BaseSystem.dmg`/`BaseSystem.chunklist` on the server is possible on disk but normal Recovery verifies the Apple-signed chunklist and rejects modified content. Patching that verification or MacEFI/firmware would require a SecureROM/T2 custom flow (research-grade, not a quick fix).
 - Fallback lever if the paced 888 MB retry stalls again: spoof `osrecovery.apple.com` locally and serve the already-signed 653,691,436-byte `BaseSystem` pair (63 chunks, 25% smaller) so the transfer finishes sooner; `local-recovery-server.py` already supports serving a different pair via its symlinks.
 
+### Second run result (21:43:56-22:00:20) and 653 MB fallback
+
+- The paced 888 MB retry started 21:43:56, reached ~520 MB (58.6%) and then the Mac disconnected; server logged `BrokenPipeError` at 22:00:20. Mac side stopped reading again, so the 888 MB path is still not surviving.
+- Switched to the verified 653,691,436-byte Apple-signed pair (`/home/cnw/g6/macos12/recovery/BaseSystem.{dmg,chunklist}`, 63 chunks). Local server restarted 22:03:33 with `dmg=653691436 chunk=2560 speed=4.5MB/s`; router DNS now redirects both `osrecovery.apple.com` and `oscdn.apple.com` to 192.168.10.1 so the local server supplies the synthetic osrecovery response pointing at the smaller pair. Tests through the router tunnel pass: POST response 746 bytes, chunklist md5 `5dd98653f7ab9d8e77857a3ae375f94d` matches, dmg 206 total 653691436.
+- Retry flow: reboot Mac, Option+Command+R, connect `timonpro`; expect ~25% less transfer; if it completes, language/Utilities screen. If it stalls again at the same wall-clock timeout, next move is Ethernet/adapter or a different recovery boot path rather than server tweaks.
+
