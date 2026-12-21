@@ -83,3 +83,10 @@ Decision: stop trying to boot the offline USB stick; use genuine Internet Recove
 - Switched to the verified 653,691,436-byte Apple-signed pair (`/home/cnw/g6/macos12/recovery/BaseSystem.{dmg,chunklist}`, 63 chunks). Local server restarted 22:03:33 with `dmg=653691436 chunk=2560 speed=4.5MB/s`; router DNS now redirects both `osrecovery.apple.com` and `oscdn.apple.com` to 192.168.10.1 so the local server supplies the synthetic osrecovery response pointing at the smaller pair. Tests through the router tunnel pass: POST response 746 bytes, chunklist md5 `5dd98653f7ab9d8e77857a3ae375f94d` matches, dmg 206 total 653691436.
 - Retry flow: reboot Mac, Option+Command+R, connect `timonpro`; expect ~25% less transfer; if it completes, language/Utilities screen. If it stalls again at the same wall-clock timeout, next move is Ethernet/adapter or a different recovery boot path rather than server tweaks.
 
+### Final result and stop (22:09-22:38)
+
+- The 653 MB fallback run reached **573,525,071 bytes / 653,691,436 (~87.7%)**, leaving ~80 MB, then the Mac aborted; server logged `BrokenPipeError` at 22:25:35 and the screen showed `-3002F` (progress bar visible behind the error overlay).
+- Attempts exhausted: 888 MB runs stalled at ~78% and ~58%; 653 MB run stalled at ~88%. Further HTTP/server tweaks are not the bottleneck; the Mac-side pre-boot RecoveryOS downloader/Wi-Fi path is unreliable.
+- Cleanup performed at 22:38:33: stopped local recovery server and SSH tunnel; removed router `dhcp.@dnsmasq[0].address` overrides and reloaded dnsmasq; verified `osrecovery.apple.com` resolves to `17.132.112.132` and `oscdn.apple.com` to real Apple Akamai addresses; no router port 80 or PC 8080 listeners remain.
+- Conclusion: software-only remote recovery is a dead end on this hardware/network path. Only remaining plausible routes need different transport (USB-C Ethernet adapter/dedicated AP) or research-grade T2 firmware/NVRAM/ANS2 work; not continuing without one of those.
+
