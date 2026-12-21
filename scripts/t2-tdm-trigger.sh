@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Run ON THE T2 over the palera1n root SSH (port 44) to set/read the T2's own
+# Run ON THE T2 over the palera1n root SSH (port 44) to set/read the Apple
 # NVRAM boolean `enter-tdm-mode`.
 #
-# Important: the T2 boot-time ioreg NVRAM stats key `02:enter-tdm-mode` comes
-# from the T2's own NVRAM (bare `nvram`), not the Mac NVRAM store written with
-# `nvram -m`. The Mac-store write (`nvram -m "...:enter-tdm-mode=%01"`) showed
-# up in MacEFIManager Data=<01> but the T2 own store still had Present=No.
-# Writing the T2 own boolean with `enter-tdm-mode=true` is accepted and shows
-# up as <true/>.
+# The persistent store is the Mac NVRAM store (`nvram -m`): `enter-tdm-mode=true`
+# there reads back as 4-byte data <"true"> and survives a normal reboot, unlike
+# the T2-own store (which reports live `02:enter-tdm-mode` stats but does not
+# keep the value across reboot). `nvram -m VAR=true` stores the 4-byte "true"
+# value; the earlier 1-byte `%01` write persisted but did not trigger TDM.
 #
 # Usage: sh t2-tdm-trigger.sh [read|set|clear]
-#   read  - read both T2-own and Mac-store values (default)
-#   set   - backup T2-own NVRAM XML, set T2-own enter-tdm-mode=true, sync
-#   clear - delete the T2-own variable and sync
+#   read  - read T2-own, Mac-store, ioreg stat, and MacEFIUtil values (default)
+#   set   - backup Mac snapshot/T2 XML, set Mac-store enter-tdm-mode=true, sync
+#   clear - delete the Mac-store and T2-own variables
 set -eu
 
 MODE="${1:-read}"
@@ -39,19 +38,26 @@ case "$MODE" in
     read_val
     ;;
   set)
-    echo "=== backing up T2 own NVRAM XML to /private/var/root/nvram-t2-before-tdm.plist"
+    echo "=== backing up Mac NVRAM snapshot and T2-own NVRAM XML"
+    cp -p /private/var/db/NVRAM_NEW.snapshot "/private/var/db/NVRAM_NEW.snapshot.pre-tdm.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
     "$NVRAM" -x -p > /private/var/root/nvram-t2-before-tdm.plist 2>&1 || true
-    # Set first, then sync in a separate invocation: nvram executes options in
-    # order, so `nvram -s name=value` syncs the old state before setting the new one.
-    "$NVRAM" enter-tdm-mode=true
-    "$NVRAM" -s
+    # The Mac NVRAM store is the persistent one. Write 4-byte "true", then sync
+    # in a separate invocation/after the assignment. T2-own write is best-effort
+    # only; it did not persist across a reboot in testing.
+    "$NVRAM" -m "$MSTORE_VAR=true"
+    "$NVRAM" -m -s "$MSTORE_VAR=true"
+    "$NVRAM" enter-tdm-mode=true 2>/dev/null || true
+    "$NVRAM" -s 2>/dev/null || true
     echo "=== after"
     read_val
     ;;
   clear)
-    echo "=== clearing T2 own enter-tdm-mode (bare name)"
-    "$NVRAM" -d enter-tdm-mode
-    "$NVRAM" -s
+    echo "=== clearing Mac-store and T2-own enter-tdm-mode"
+    if [ -x "$MACE" ]; then
+      "$MACE" -d "$MSTORE_VAR" 2>&1 || true
+    fi
+    "$NVRAM" -d enter-tdm-mode 2>/dev/null || true
+    "$NVRAM" -s 2>/dev/null || true
     read_val
     ;;
   *)
