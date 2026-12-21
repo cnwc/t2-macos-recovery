@@ -41,8 +41,10 @@ case "$MODE" in
   set)
     echo "=== backing up T2 own NVRAM XML to /private/var/root/nvram-t2-before-tdm.plist"
     "$NVRAM" -x -p > /private/var/root/nvram-t2-before-tdm.plist 2>&1 || true
+    # Set first, then sync in a separate invocation: nvram executes options in
+    # order, so `nvram -s name=value` syncs the old state before setting the new one.
     "$NVRAM" enter-tdm-mode=true
-    "$NVRAM" -s enter-tdm-mode=true
+    "$NVRAM" -s
     echo "=== after"
     read_val
     ;;
